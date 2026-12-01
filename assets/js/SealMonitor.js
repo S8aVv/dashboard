@@ -1,9 +1,13 @@
 // Ear-seal monitor based on the in-ear pressure sensor.
 //
 // Rule: the pressure in the ear canal during the first second is the
-// baseline. While the earphone stays sealed and in place the pressure stays
-// close to it; when the fit is disturbed the pressure moves away. A deviation
-// larger than the threshold asks the user to re-seat the earphone.
+// baseline.
+//  - Pressure rising above the baseline means the earphone was pushed in and
+//    the canal held the pressure: only a sealed canal can do that, so a rise
+//    confirms the seal. After the push the baseline is taken again, because
+//    the resting pressure usually ends up slightly different.
+//  - Pressure dropping below the baseline means the earphone moved outward;
+//    that asks the user to re-seat it.
 //
 // The baseline is taken when pressure data starts to arrive, when a recording
 // starts, and when the user presses the re-baseline button.
@@ -68,6 +72,7 @@ const SEAL_STORAGE_KEY = 'sealMonitorSettings';
 const SEAL_DEFAULT_DEV_THRESHOLD = 30; // Pa, provisional until measured
 const SEAL_BASELINE_MS = 1000;        // the first second is the baseline
 const SEAL_DEV_HOLD_MS = 300;         // ignore single outliers
+const SEAL_SETTLE_MS = 1500;          // wait after a push before re-baselining
 const SEAL_STALE_MS = 1500;           // no pressure data this long -> idle
 
 const sealState = {
@@ -79,9 +84,12 @@ const sealState = {
     baseSum: 0,
     baseCount: 0,
     baseline: null,             // Pa, mean of the first second
-    devMax: 0,
+    devMin: 0,                  // most negative deviation since the baseline
     devOverSince: null,
-    devAlarm: false
+    devAlarm: false,
+    pushPeak: 0,                // largest pressure rise seen (Pa), kept across re-baselines
+    pushActive: false,
+    rebaseAt: null              // device timestamp at which to re-take the baseline
 };
 
 function sealLoadSettings() {
@@ -114,7 +122,7 @@ function sealShow(kind, title, detail) {
 
 function sealUpdateNumbers(dev) {
     $('#sealDev').text(dev === null ? '–' : dev.toFixed(1));
-    $('#sealDevMax').text(dev === null ? '–' : sealState.devMax.toFixed(1));
+    $('#sealPush').text(sealState.pushPeak > 0 ? '+' + sealState.pushPeak.toFixed(0) : '–');
     const pct = dev === null ? 0 : Math.min(100, 50 * Math.abs(dev) / sealState.devThreshold);
     $('#sealBar').css({
         'width': pct + '%',
@@ -123,14 +131,17 @@ function sealUpdateNumbers(dev) {
 }
 
 // Forget the baseline; the next second of data becomes the new one.
-function sealBaselineBegin() {
+function sealBaselineBegin(keepPush) {
     sealState.baseStart = null;
     sealState.baseSum = 0;
     sealState.baseCount = 0;
     sealState.baseline = null;
-    sealState.devMax = 0;
+    sealState.devMin = 0;
     sealState.devOverSince = null;
     sealState.devAlarm = false;
+    sealState.pushActive = false;
+    sealState.rebaseAt = null;
+    if (keepPush !== true) sealState.pushPeak = 0;
     sealUpdateNumbers(null);
 }
 
@@ -140,7 +151,7 @@ function sealOnPressure(timestamp, pressure) {
     if (!sealState.active) {
         sealState.active = true;
         sealState.detector.reset();
-        sealBaselineBegin();
+        sealBaselineBegin(false);
     }
     sealState.detector.push(timestamp, pressure);
     $('#sealValue').text(sealState.detector.ready() ? sealState.detector.rms().toFixed(1) : '–');
@@ -159,8 +170,36 @@ function sealOnPressure(timestamp, pressure) {
     // lightly smoothed pressure, so one noisy sample cannot trigger the alarm
     const smooth = sealState.detector.fast !== null ? sealState.detector.fast : pressure;
     const dev = smooth - sealState.baseline;
-    if (Math.abs(dev) > Math.abs(sealState.devMax)) sealState.devMax = dev;
-    if (Math.abs(dev) > sealState.devThreshold) {
+    const thr = sealState.devThreshold;
+
+    if (dev > thr) {
+        // pushed in: the canal holds pressure, which confirms the seal
+        sealState.pushActive = true;
+        sealState.rebaseAt = null;
+        sealState.devOverSince = null;
+        sealState.devAlarm = false;
+        if (dev > sealState.pushPeak) sealState.pushPeak = dev;
+        sealUpdateNumbers(dev);
+        sealShow('good', '气密良好', '按压使耳道气压上升 +' + dev.toFixed(0) + ' Pa,说明耳道是密闭的。');
+        return;
+    }
+    if (sealState.pushActive) {
+        // push released: let the pressure settle, then take a new baseline
+        sealState.pushActive = false;
+        sealState.rebaseAt = timestamp + SEAL_SETTLE_MS;
+    }
+    if (sealState.rebaseAt !== null) {
+        if (timestamp >= sealState.rebaseAt) {
+            sealBaselineBegin(true);
+        } else {
+            sealUpdateNumbers(dev);
+            sealShow('good', '气密良好', '按压已松开,等气压稳定后重新取基线。');
+        }
+        return;
+    }
+
+    if (dev < sealState.devMin) sealState.devMin = dev;
+    if (dev < -thr) {
         if (sealState.devOverSince === null) sealState.devOverSince = timestamp;
         if (timestamp - sealState.devOverSince >= SEAL_DEV_HOLD_MS) sealState.devAlarm = true;
     } else {
@@ -168,10 +207,12 @@ function sealOnPressure(timestamp, pressure) {
     }
     sealUpdateNumbers(dev);
     if (sealState.devAlarm) {
-        sealShow('bad', '不气密,请重新佩戴',
-            '气压偏离基线最大 ' + sealState.devMax.toFixed(1) + ' Pa,超过阈值 ' + sealState.devThreshold + ' Pa。戴好后点"重新取基线"。');
+        sealShow('bad', '可能已松动,请重新佩戴',
+            '耳道气压比基线低了最多 ' + (-sealState.devMin).toFixed(0) + ' Pa,超过阈值 ' + thr + ' Pa。戴好后点"重新取基线"。');
+    } else if (sealState.pushPeak > 0) {
+        sealShow('good', '气密良好', '已确认密闭(按压时气压上升过 +' + sealState.pushPeak.toFixed(0) + ' Pa)。当前相对基线 ' + dev.toFixed(1) + ' Pa。');
     } else {
-        sealShow('good', '气密良好', '气压稳定,相对基线 ' + dev.toFixed(1) + ' Pa(阈值 ±' + sealState.devThreshold + ' Pa)。');
+        sealShow('good', '气压稳定', '相对基线 ' + dev.toFixed(1) + ' Pa。轻按一下耳机可以确认是否密闭。');
     }
 }
 
@@ -210,11 +251,11 @@ $(document).ready(function () {
                 return;
             }
         }
-        sealBaselineBegin();
+        sealBaselineBegin(false);
     });
 
     // a recording starts: its first second becomes the baseline
-    $('#startRecordingButton').on('click', sealBaselineBegin);
+    $('#startRecordingButton').on('click', function () { sealBaselineBegin(true); });
 
     $('#sealDevThreshold').val(sealState.devThreshold).on('change', function () {
         const v = parseFloat($(this).val());
