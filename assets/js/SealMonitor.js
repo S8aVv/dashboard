@@ -66,6 +66,9 @@ class SealDetector {
 const SEAL_STORAGE_KEY = 'sealMonitorSettings';
 const SEAL_DEFAULT_THRESHOLD = 4.0;   // Pa RMS, provisional until calibrated
 const SEAL_LEAK_HOLD_MS = 8000;       // below threshold this long -> warn
+const SEAL_DEFAULT_DEV_THRESHOLD = 30; // Pa, provisional until measured
+const SEAL_BASELINE_MS = 1000;        // first second of a recording
+const SEAL_DEV_HOLD_MS = 300;         // ignore single outliers
 const SEAL_STALE_MS = 1500;           // no pressure data this long -> idle
 
 const sealState = {
@@ -78,7 +81,17 @@ const sealState = {
     mode: 'idle',               // idle | monitor | calibrating | checking
     modeUntil: 0,
     modeValues: [],
-    weEnabledSensor: false
+    weEnabledSensor: false,
+    // deviation from the pressure at the start of a recording
+    devThreshold: SEAL_DEFAULT_DEV_THRESHOLD,
+    recording: false,
+    baseStart: null,            // device timestamp of the first sample
+    baseSum: 0,
+    baseCount: 0,
+    baseline: null,             // Pa, mean of the first second
+    devMax: 0,
+    devOverSince: null,
+    devAlarm: false
 };
 
 function sealLoadSettings() {
@@ -86,13 +99,15 @@ function sealLoadSettings() {
         const saved = JSON.parse(localStorage.getItem(SEAL_STORAGE_KEY) || '{}');
         if (saved.threshold > 0) sealState.threshold = saved.threshold;
         if (saved.noise > 0) sealState.noise = saved.noise;
+        if (saved.devThreshold > 0) sealState.devThreshold = saved.devThreshold;
     } catch (e) { /* page works without stored settings */ }
 }
 
 function sealSaveSettings() {
     try {
         localStorage.setItem(SEAL_STORAGE_KEY, JSON.stringify({
-            threshold: sealState.threshold, noise: sealState.noise
+            threshold: sealState.threshold, noise: sealState.noise,
+            devThreshold: sealState.devThreshold
         }));
     } catch (e) { /* ignore */ }
 }
@@ -169,8 +184,59 @@ function sealFinishCheck() {
     } else {
         sealState.lastSealedAt = 0;
         sealShow('bad', '不气密,请重新佩戴',
-            '吞咽时最大波动只有 ' + peak.toFixed(1) + ' Pa(阈值 ' + sealState.threshold.toFixed(1) + ' Pa)。请换个角度塞紧后再检查。');
+            '最大波动只有 ' + peak.toFixed(1) + ' Pa(阈值 ' + sealState.threshold.toFixed(1) + ' Pa)。请换个角度塞紧后再检查。');
     }
+}
+
+function sealBaselineBegin() {
+    sealState.recording = true;
+    sealState.baseStart = null;
+    sealState.baseSum = 0;
+    sealState.baseCount = 0;
+    sealState.baseline = null;
+    sealState.devMax = 0;
+    sealState.devOverSince = null;
+    sealState.devAlarm = false;
+    $('#sealDev').text('–');
+    $('#sealDevMax').text('–');
+}
+
+function sealBaselineEnd() {
+    sealState.recording = false;
+}
+
+// Returns true while the deviation alarm owns the status display.
+function sealBaselineUpdate(timestamp, pressure) {
+    if (!sealState.recording || !isFinite(pressure) || pressure <= 0) return false;
+    if (sealState.baseline === null) {
+        if (sealState.baseStart === null) sealState.baseStart = timestamp;
+        sealState.baseSum += pressure;
+        sealState.baseCount++;
+        if (timestamp - sealState.baseStart >= SEAL_BASELINE_MS && sealState.baseCount >= 5) {
+            sealState.baseline = sealState.baseSum / sealState.baseCount;
+        }
+        sealShow('wait', '正在取基线…', '以开始记录后的第 1 秒作为基线。');
+        return true;
+    }
+    // lightly smoothed pressure, so one noisy sample cannot trigger the alarm
+    const smooth = sealState.detector.fast !== null ? sealState.detector.fast : pressure;
+    const dev = smooth - sealState.baseline;
+    if (Math.abs(dev) > Math.abs(sealState.devMax)) sealState.devMax = dev;
+    $('#sealDev').text(dev.toFixed(1));
+    $('#sealDevMax').text(sealState.devMax.toFixed(1));
+    if (Math.abs(dev) > sealState.devThreshold) {
+        if (sealState.devOverSince === null) sealState.devOverSince = timestamp;
+        if (timestamp - sealState.devOverSince >= SEAL_DEV_HOLD_MS) sealState.devAlarm = true;
+    } else {
+        sealState.devOverSince = null;
+    }
+    if (sealState.devAlarm) {
+        sealShow('bad', '不气密,请重新佩戴',
+            '压力偏离基线最大 ' + sealState.devMax.toFixed(1) + ' Pa,超过阈值 ' + sealState.devThreshold + ' Pa。');
+    } else {
+        sealShow('good', '压力稳定', '相对基线 ' + dev.toFixed(1) + ' Pa(阈值 ±' + sealState.devThreshold + ' Pa)。');
+    }
+    return true;
 }
 
 function sealOnPressure(timestamp, pressure) {
@@ -183,8 +249,9 @@ function sealOnPressure(timestamp, pressure) {
         sealState.detector.reset();
     }
     sealState.detector.push(timestamp, pressure);
+    const baselineOwnsStatus = sealBaselineUpdate(timestamp, pressure);
     if (!sealState.detector.ready()) {
-        if (sealState.mode === 'monitor') sealShow('wait', '正在采集…', '需要约 5 秒数据。');
+        if (sealState.mode === 'monitor' && !baselineOwnsStatus) sealShow('wait', '正在采集…', '需要约 5 秒数据。');
         sealUpdateNumbers(null);
         return;
     }
@@ -195,6 +262,7 @@ function sealOnPressure(timestamp, pressure) {
         sealState.modeValues.push(rms);
         return;   // the timer decides when these modes end
     }
+    if (baselineOwnsStatus) return;
 
     if (rms >= sealState.threshold) {
         sealState.lastSealedAt = now;
@@ -205,10 +273,10 @@ function sealOnPressure(timestamp, pressure) {
             if (sealState.lastSealedAt) sealShow('good', '气密良好', '暂时安静,继续监测。');
         } else if (sealState.lastSealedAt) {
             sealShow('warn', '可能已松动',
-                '已 ' + Math.round(since / 1000) + ' 秒没有检测到气压波动。请吞咽一次确认;仍无反应就重新佩戴。');
+                '已 ' + Math.round(since / 1000) + ' 秒没有检测到气压波动。');
         } else {
             sealShow('warn', '未检测到气密',
-                '请吞咽或咬牙一次;仍无反应就重新佩戴。');
+                '耳道内气压波动低于阈值。');
         }
     }
 }
@@ -221,7 +289,7 @@ function sealTick() {
             if (sealState.mode === 'calibrating') {
                 sealShow('wait', '校准中… ' + left + ' 秒', '请把耳机放在桌上,不要佩戴,不要碰它。');
             } else {
-                sealShow('wait', '检查中… ' + left + ' 秒', '请吞咽两次,或咬牙两次。');
+                sealShow('wait', '检查中… ' + left + ' 秒', '请保持佩戴,不需要做任何动作。');
             }
         } else if (sealState.mode === 'calibrating') {
             sealFinishCalibration();
@@ -273,6 +341,20 @@ $(document).ready(function () {
         }
         sealState.detector.reset();
         sealStartMode('calibrating', 12000);
+    });
+
+    // a recording starts: its first second becomes the baseline
+    $('#startRecordingButton').on('click', sealBaselineBegin);
+    $('#stopRecordingButton').on('click', sealBaselineEnd);
+
+    $('#sealDevThreshold').val(sealState.devThreshold).on('change', function () {
+        const v = parseFloat($(this).val());
+        if (v > 0) {
+            sealState.devThreshold = v;
+            sealSaveSettings();
+        } else {
+            $(this).val(sealState.devThreshold);
+        }
     });
 
     $('#sealThreshold').on('change', function () {

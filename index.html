@@ -383,6 +383,14 @@
                                     <div class="ms-1">Pa</div>
                                     <div class="ms-3">空气中本底:<span id="sealNoise">未校准</span></div>
                                 </div>
+                                <div class="d-flex flex-row mt-2 align-items-center" style="font-size: 0.85em;">
+                                    <div>偏差阈值</div>
+                                    <input disabled id="sealDevThreshold" type="number" min="1" step="1"
+                                        class="is-connect-enabled form-control form-control-sm ms-2"
+                                        style="width: 80px;">
+                                    <div class="ms-1">Pa</div>
+                                    <div class="ms-3">偏离基线 <span id="sealDev">–</span> Pa,最大 <span id="sealDevMax">–</span> Pa</div>
+                                </div>
                             </div>
                         </div>
                     </div>
