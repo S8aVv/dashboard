@@ -354,7 +354,7 @@
                             <div class="mt-3 pt-3" style="border-top: 1px solid rgba(128,128,128,0.35);">
                                 <div class="d-flex flex-row justify-content-between align-items-center">
                                     <div style="font-weight: 600;">耳道气密性</div>
-                                    <div style="font-size: 0.85em;">波动 <span id="sealValue">–</span> Pa</div>
+                                    <div style="font-size: 0.85em;">偏离基线 <span id="sealDev">–</span> Pa,最大 <span id="sealDevMax">–</span> Pa</div>
                                 </div>
                                 <div id="sealStatus" class="mt-2 p-2" style="border-radius: 6px;">
                                     <div id="sealStatusTitle" style="font-weight: 600;"></div>
@@ -365,31 +365,18 @@
                                     <div id="sealBar"
                                         style="height: 100%; width: 0%; border-radius: 4px; background-color: #32CD32;">
                                     </div>
-                                    <div id="sealBarMark"
-                                        style="position: absolute; top: -3px; width: 2px; height: 14px; background-color: #dc3545;">
+                                    <div style="position: absolute; top: -3px; left: 50%; width: 2px; height: 14px; background-color: #dc3545;">
                                     </div>
                                 </div>
-                                <div class="d-flex flex-row mt-3 w-100 align-items-center">
+                                <div class="d-flex flex-row mt-3 w-100 align-items-center" style="font-size: 0.85em;">
                                     <button disabled id="sealCheckButton"
-                                        class="btn btn-control is-connect-enabled flex-fill">检查气密</button>
-                                    <button disabled id="sealCalibrateButton"
-                                        class="btn btn-control is-connect-enabled ms-3">校准</button>
-                                </div>
-                                <div class="d-flex flex-row mt-2 align-items-center" style="font-size: 0.85em;">
-                                    <div>阈值</div>
-                                    <input disabled id="sealThreshold" type="number" min="0.1" step="0.1"
-                                        class="is-connect-enabled form-control form-control-sm ms-2"
-                                        style="width: 80px;">
-                                    <div class="ms-1">Pa</div>
-                                    <div class="ms-3">空气中本底:<span id="sealNoise">未校准</span></div>
-                                </div>
-                                <div class="d-flex flex-row mt-2 align-items-center" style="font-size: 0.85em;">
-                                    <div>偏差阈值</div>
+                                        class="btn btn-control is-connect-enabled">重新取基线</button>
+                                    <div class="ms-3">阈值</div>
                                     <input disabled id="sealDevThreshold" type="number" min="1" step="1"
                                         class="is-connect-enabled form-control form-control-sm ms-2"
                                         style="width: 80px;">
                                     <div class="ms-1">Pa</div>
-                                    <div class="ms-3">偏离基线 <span id="sealDev">–</span> Pa,最大 <span id="sealDevMax">–</span> Pa</div>
+                                    <div class="ms-3">波动 <span id="sealValue">–</span> Pa</div>
                                 </div>
                             </div>
                         </div>
