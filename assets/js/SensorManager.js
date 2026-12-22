@@ -40,6 +40,12 @@ $(document).ready(function () {
                 // set gain negative to disable mic
                 var gainInner = -1;
                 var gainOuter = -1;
+                // "Microphone" ticked but neither Inner nor Outer: that would tell the device
+                // "both microphones off" and nothing would be recorded. Use the inner one.
+                if (!$('#innerMicrophoneEnabled').is(':checked') && !$('#outerMicrophoneEnabled').is(':checked')) {
+                    $('#innerMicrophoneEnabled').prop('checked', true);
+                    log("未选择 Inner/Outer,自动使用 Inner 麦克风", "MESSAGE");
+                }
                 if ($('#innerMicrophoneEnabled').is(':checked')) {
                     gainInner = $('#microphoneGainInner').val()
                 }
@@ -169,6 +175,9 @@ $(document).ready(function () {
         if (!$(this).is(':checked')) {
             $('#innerMicrophoneEnabled').prop('checked', false);
             $('#outerMicrophoneEnabled').prop('checked', false);
+        } else if (!$('#innerMicrophoneEnabled').is(':checked') && !$('#outerMicrophoneEnabled').is(':checked')) {
+            // a microphone must be chosen for anything to be recorded
+            $('#innerMicrophoneEnabled').prop('checked', true);
         }
     });
 
@@ -193,6 +202,9 @@ $(document).ready(function () {
             $('#isMicEnabled').prop('checked', false);
             $('#innerMicrophoneEnabled').prop('checked', false);
             $('#outerMicrophoneEnabled').prop('checked', false);
+        } else if (!$('#innerMicrophoneEnabled').is(':checked') && !$('#outerMicrophoneEnabled').is(':checked')) {
+            // choosing a rate ticks "Microphone"; a microphone must be chosen as well
+            $('#innerMicrophoneEnabled').prop('checked', true);
         }
     });
 });
