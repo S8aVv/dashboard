@@ -105,6 +105,7 @@ $(document).ready(function () {
     }
 
     let recordingActive = false;
+    let sdMicRecording = false;   // this recording started a microphone recording to the SD card
     let recordingStartTime;
     let dataCache = {};
 
@@ -136,6 +137,16 @@ $(document).ready(function () {
 
     // 自动启动Sensor Control和Audio Control面板的功能
     function autoStartSensorAndAudioControls() {
+        // Microphone selected with a sampling rate: "Set Configuration" below starts a recording
+        // to the microSD card. In that case the occlusion test must not be started as well: it
+        // sends a second microphone configuration (BLE streaming, or "off") that replaces the
+        // SD recording a moment after it began, so nothing is written to the card.
+        const micToSd = $('#isMicEnabled').is(':checked') && $('#microphoneSamplingRate').val() != '0';
+        sdMicRecording = micToSd;
+        if (micToSd && typeof window.recordMic !== 'undefined') {
+            window.recordMic = false;   // no BLE audio is collected in this mode
+        }
+
         // 先执行Sensor Control的配置
         if ($('#setSensorConfigurationButton').length && !$('#setSensorConfigurationButton').prop('disabled')) {
             $('#setSensorConfigurationButton').click();
@@ -151,7 +162,9 @@ $(document).ready(function () {
         // 等待100ms后执行测试功能
         setTimeout(() => {
             // 自动启动Sensor Control - 只有在未启动时才启动
-            if ($('#testOcclusionButton').length && !$('#testOcclusionButton').prop('disabled')) {
+            if (micToSd) {
+                log("麦克风录音到 SD 卡,不启动蓝牙串流", "MESSAGE");
+            } else if ($('#testOcclusionButton').length && !$('#testOcclusionButton').prop('disabled')) {
                 // 检查按钮文本，如果显示"Test Occl."说明未启动，需要启动
                 if ($('#testOcclusionButton').text().trim() === "Test Occl.") {
                     $('#testOcclusionButton').click();
@@ -271,6 +284,14 @@ $(document).ready(function () {
             }
         } else {
             log("WAV文件生成功能不可用", "ERROR");
+        }
+
+        // 结束 SD 卡录音:固件收到采样率 0 才会停止并写好 WAV 文件头
+        if (sdMicRecording) {
+            sdMicRecording = false;
+            openEarable.sensorManager.writeSensorConfig(2, 0, 0)
+                .then(() => log("已停止 SD 卡录音", "SUCCESS"))
+                .catch((e) => log("停止 SD 卡录音失败: " + e, "ERROR"));
         }
 
         // 自动停止Sensor Control和Audio Control
