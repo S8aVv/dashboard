@@ -520,6 +520,95 @@
                 </div>
             </div>
         </div>
+        <!-- Smoke test (pre-exam self check), see assets/js/SmokeTestSingle.js -->
+        <div class="row gx-2 mb-2">
+            <div class="col-12 mt-2">
+                <div id="smokeCard" class="card h-100" style="color: white;">
+                    <div class="card-body">
+                        <div class="d-flex flex-row w-100 justify-content-between">
+                            <h5 class="card-title">Smoke Test
+                                <span id="smokeMockLabel" class="ms-2 px-2" style="display: none; border-radius: 6px; background: #e0f277; color: black; font-size: 0.7em;">模拟模式</span>
+                            </h5>
+                            <div class="tooltip-indicator" data-toggle="tooltip"
+                                title="考前自检:录音并播放测试音,检查 SD 卡上的录音文件。之后可以手动通过蓝牙把自检录音传到电脑。">
+                                <div>?</div>
+                            </div>
+                        </div>
+                        <div class="row">
+                            <div class="col-12">
+                                <div class="d-flex flex-row align-items-center flex-wrap" style="gap: 8px;">
+                                    <button disabled id="smokeRun" class="btn btn-connect is-connect-enabled">运行全部</button>
+                                    <button disabled id="smokeAbort" class="btn btn-stop is-connect-enabled">中止</button>
+                                    <div id="smokeNote" class="ms-2"></div>
+                                </div>
+                                <details class="mt-2" style="font-size: 0.85em;">
+                                    <summary>设置</summary>
+                                    <div class="d-flex flex-row flex-wrap mt-2" style="gap: 8px 20px;">
+                                        <label class="d-flex align-items-center">采样率
+                                            <select disabled id="smokeRate"
+                                                class="is-connect-enabled form-select form-select-sm ms-2" style="width: 160px;">
+                                                <option value="50000">50000</option>
+                                                <option value="100000">100000(实验性)</option>
+                                            </select><span class="ms-1">Hz</span></label>
+                                        <label class="d-flex align-items-center">测试音频率
+                                            <input disabled id="smokeTone" type="number" min="100" max="22500" step="1"
+                                                class="is-connect-enabled form-control form-control-sm ms-2" style="width: 80px;"><span class="ms-1">Hz</span></label>
+                                        <label class="d-flex align-items-center">静音时长
+                                            <input disabled id="smokeSilenceMs" type="number" min="300" max="10000" step="1"
+                                                class="is-connect-enabled form-control form-control-sm ms-2" style="width: 80px;"><span class="ms-1">ms</span></label>
+                                        <label class="d-flex align-items-center">测试音时长
+                                            <input disabled id="smokeToneMs" type="number" min="400" max="10000" step="1"
+                                                class="is-connect-enabled form-control form-control-sm ms-2" style="width: 80px;"><span class="ms-1">ms</span></label>
+                                        <label class="d-flex align-items-center">麦克风增益
+                                            <input disabled id="smokeGain" type="number" min="1" max="80" step="1"
+                                                class="is-connect-enabled form-control form-control-sm ms-2" style="width: 80px;"><span class="ms-1">(40 = 0 dB)</span></label>
+                                        <label class="d-flex align-items-center">音量
+                                            <input disabled id="smokeAmplitude" type="number" min="1" max="100" step="1"
+                                                class="is-connect-enabled form-control form-control-sm ms-2" style="width: 80px;"><span class="ms-1">%</span></label>
+                                    </div>
+                                    <div id="smokeRateHint" class="mt-2" style="display: none; color: #e0f277;">100 kHz 为实验性:均衡器不起作用,默认音量已相应调高到 20%。</div>
+                                </details>
+                                <div class="mt-3">
+                                    <div class="d-flex flex-row justify-content-between align-items-center">
+                                        <div style="font-weight: 600;">1. 扬声器 + 麦克风</div>
+                                        <div id="smokeStateAudio" class="px-2" style="border-radius: 6px; font-size: 0.85em;"></div>
+                                    </div>
+                                    <div id="smokeDetailAudio" style="font-size: 0.85em; min-height: 1.5em;"></div>
+                                </div>
+                                <div class="mt-3">
+                                    <div class="d-flex flex-row justify-content-between align-items-center">
+                                        <div style="font-weight: 600;">2. 写入 SD 卡</div>
+                                        <div id="smokeStateSd" class="px-2" style="border-radius: 6px; font-size: 0.85em;"></div>
+                                    </div>
+                                    <div id="smokeDetailSd" style="font-size: 0.85em; min-height: 1.5em;"></div>
+                                </div>
+                                <div class="mt-3">
+                                    <div class="d-flex flex-row justify-content-between align-items-center">
+                                        <div class="d-flex flex-row align-items-center">
+                                            <div style="font-weight: 600;">3. 蓝牙传输</div>
+                                            <button disabled id="smokeDownload" class="btn btn-control btn-sm is-connect-enabled ms-3">下载录音</button>
+                                        </div>
+                                        <div id="smokeStateBle" class="px-2" style="border-radius: 6px; font-size: 0.85em;"></div>
+                                    </div>
+                                    <div class="mt-1" style="height: 8px; border-radius: 4px; background-color: rgba(128,128,128,0.3);">
+                                        <div id="smokeBleProgress" style="height: 100%; width: 0%; border-radius: 4px; background-color: #77F2A1;"></div>
+                                    </div>
+                                    <div id="smokeDetailBle" style="font-size: 0.85em; min-height: 1.5em;"></div>
+                                </div>
+                                <div class="mt-2" style="font-size: 0.85em; color: #b0b0b0;">这里只传自检录音。完整录音通过 USB 复制到电脑:用固件仓库里的 tools/earable_dump.py。</div>
+                                <div id="smokeCheck" class="mt-3 pt-3" style="display: none; border-top: 1px solid rgba(128,128,128,0.35); font-size: 0.85em;">
+                                    <div style="font-weight: 600;">电脑复核</div>
+                                    <table class="mt-1"><tbody id="smokeCheckTable"></tbody></table>
+                                    <div id="smokeCheckText" class="mt-1"></div>
+                                    <canvas id="smokeWave" class="mt-2" style="width: 100%; height: 110px; display: block;"></canvas>
+                                    <div style="color: #b0b0b0;">黄色:静音段,绿色:测试音,灰色:不计入测量。</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
         <!-- <div class="row gx-2 flex-grow-1">
         </div> -->
         <div class="row gx-2 mb-2">
@@ -560,13 +649,17 @@
     <!-- Note: keep import order -->
     <script src="./assets/js/LogManager.js"></script>
     <!-- <script src="./assets/js/SimpleDebugMode.js"></script> -->
-    <script src="./assets/js/OpenEarable.js"></script>
+    <script src="./assets/js/OpenEarable.js?v=4"></script>
     <script src="./assets/js/ConnectionManager.js"></script>
     <script src="./assets/js/ChartManager.js"></script>
     <script src="./assets/js/RecordingManager.js?v=5"></script>
     <script src="./assets/js/AudioManager.js"></script>
     <script src="./assets/js/SensorManager.js?v=6"></script>
     <script src="./assets/js/SealMonitor.js?v=4"></script>
+    <script src="./assets/js/SmokeTestMock.js?v=7"></script>
+    <script src="./assets/js/SmokeTest.js?v=7"></script>
+    <script src="./assets/js/SmokeTestPanel.js?v=1"></script>
+    <script src="./assets/js/SmokeTestSingle.js?v=1"></script>
     <script>
         /* initialization tasks */
 

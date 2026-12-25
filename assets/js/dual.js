@@ -1,8 +1,8 @@
 // Dual-earphone control page: one set of settings, one Start/Stop for two OpenEarables.
 //
 // Each earphone records its microphone to its own microSD card and streams the pressure
-// sensor over BLE. Uses the device library in OpenEarable.js; nothing else from the
-// single-device dashboard is loaded.
+// sensor over BLE. Uses the device library in OpenEarable.js. The smoke test card is in
+// SmokeTestDual.js.
 
 /* ---------- log (the device library calls a global log()) ---------- */
 function log(message, type = "MESSAGE") {
@@ -230,10 +230,12 @@ function readyDevices() { return earables.filter((e) => e.ready); }
 
 function onDevicesChanged() {
     const n = readyDevices().length;
-    document.getElementById("startBtn").disabled = session.active || n === 0;
-    document.getElementById("applyBaroBtn").disabled = session.active || n === 0;
+    const busy = session.active || dualSmoke.busy;
+    document.getElementById("startBtn").disabled = busy || n === 0;
+    document.getElementById("applyBaroBtn").disabled = busy || n === 0;
     document.getElementById("stopBtn").disabled = !session.active;
     document.getElementById("deviceCount").textContent = n + " / 2 只耳机已连接";
+    dualSmoke.refresh();
 }
 
 // run one step on several earphones at the same time; a failure on one does not stop the other

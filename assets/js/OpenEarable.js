@@ -135,6 +135,21 @@ const SERVICES = {
                 UUID: 'a1b2c3d4-1234-5678-abcd-000000000002'
             }
         }
+    },
+    // Pre-exam smoke test, protocol: open-earable/docs/smoke-test-protocol.md
+    SMOKE_TEST_SERVICE: {
+        UUID: 'a1b2c3d4-1234-5678-abcd-000000000010',
+        CHARACTERISTICS: {
+            CONTROL_CHARACTERISTIC: {
+                UUID: 'a1b2c3d4-1234-5678-abcd-000000000011'
+            },
+            STATUS_CHARACTERISTIC: {
+                UUID: 'a1b2c3d4-1234-5678-abcd-000000000012'
+            },
+            DATA_CHARACTERISTIC: {
+                UUID: 'a1b2c3d4-1234-5678-abcd-000000000013'
+            }
+        }
     }
 }
 

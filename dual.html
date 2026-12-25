@@ -104,10 +104,28 @@
         .log-head { display: flex; justify-content: space-between; align-items: center; }
         #log { height: 220px; overflow-y: auto; background: var(--field); border-radius: 6px; padding: 8px 10px; font-size: 13px; margin-top: 8px; overflow-wrap: anywhere; }
 
+        .smoke-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+        .smoke-settings { font-size: 13px; margin-top: 10px; }
+        .smoke-settings summary { cursor: pointer; margin-bottom: 8px; }
+        .smoke-sides { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 24px; margin-top: 14px; }
+        .smoke-side { min-width: 0; border-top: 1px solid var(--line); padding-top: 12px; }
+        .smoke-side h3 { font-size: 15px; margin: 0; font-weight: 600; }
+        .smoke-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+        .smoke-note { font-size: 13px; min-height: 1.5em; margin-top: 6px; }
+        .smoke-row { margin-top: 12px; }
+        .smoke-row b, .smoke-check b { font-weight: 600; }
+        .smoke-state { font-size: 13px; padding: 1px 9px; border-radius: 6px; white-space: nowrap; }
+        .smoke-detail { font-size: 13px; min-height: 1.5em; margin-top: 2px; }
+        .smoke-bar { height: 8px; border-radius: 4px; margin-top: 6px; background: var(--line); }
+        .smoke-bar div { height: 100%; width: 0; border-radius: 4px; background: var(--green); }
+        .smoke-check { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 13px; }
+        .smoke-check canvas { width: 100%; height: 110px; display: block; margin-top: 8px; }
+        button.small { font-size: 13px; padding: 4px 10px; }
+
         .note { color: var(--muted); font-size: 13px; margin: 10px 0 0; }
 
         @media (max-width: 760px) {
-            .grid { grid-template-columns: minmax(0, 1fr); }
+            .grid, .smoke-sides { grid-template-columns: minmax(0, 1fr); }
             #deviceCount { margin-left: 0; width: 100%; }
         }
     </style>
@@ -236,6 +254,111 @@
                 <p class="note">开始时两只耳机同时收到录音指令,但蓝牙指令到达有几十毫秒的差别。采样点级的对齐要靠 USB 同步记录,不是这个页面。</p>
             </section>
 
+            <!-- smoke test (pre-exam self check), see assets/js/SmokeTestDual.js -->
+            <section class="card wide" id="smokeCard">
+                <h2>Smoke Test <span class="badge" id="smokeMockLabel" data-state="connecting" hidden>模拟模式</span></h2>
+                <div class="smoke-actions">
+                    <button class="go" id="smokeRunAll" disabled>运行全部</button>
+                    <button class="stop" id="smokeAbortAll" disabled>全部中止</button>
+                    <span id="smokeNoteAll"></span>
+                </div>
+                <p class="note">两只耳机依次测试和下载,不会同时进行:同时播放时,一只的麦克风可能录到另一只的声音,坏掉的扬声器就查不出来。</p>
+                <details class="smoke-settings">
+                    <summary>自检设置(两只耳机共用)</summary>
+                    <div class="settings">
+                        <div>
+                            <label for="smokeRate">采样率</label>
+                            <div class="field-row">
+                                <select id="smokeRate">
+                                    <option value="50000">50000</option>
+                                    <option value="100000">100000(实验性)</option>
+                                </select><span class="unit">Hz</span>
+                            </div>
+                        </div>
+                        <div>
+                            <label for="smokeTone">测试音频率</label>
+                            <div class="field-row"><input type="number" id="smokeTone" min="100" max="22500" step="1"><span class="unit">Hz</span></div>
+                        </div>
+                        <div>
+                            <label for="smokeSilenceMs">静音时长</label>
+                            <div class="field-row"><input type="number" id="smokeSilenceMs" min="300" max="10000" step="1"><span class="unit">ms</span></div>
+                        </div>
+                        <div>
+                            <label for="smokeToneMs">测试音时长</label>
+                            <div class="field-row"><input type="number" id="smokeToneMs" min="400" max="10000" step="1"><span class="unit">ms</span></div>
+                        </div>
+                        <div>
+                            <label for="smokeGain">麦克风增益</label>
+                            <div class="field-row"><input type="number" id="smokeGain" min="1" max="80" step="1"><span class="unit">(40 = 0 dB)</span></div>
+                        </div>
+                        <div>
+                            <label for="smokeAmplitude">音量</label>
+                            <div class="field-row"><input type="number" id="smokeAmplitude" min="1" max="100" step="1"><span class="unit">%</span></div>
+                        </div>
+                    </div>
+                    <div id="smokeRateHint" style="display: none; color: var(--yellow); margin-top: 8px;">100 kHz 为实验性:均衡器不起作用,默认音量已相应调高到 20%。</div>
+                </details>
+                <div class="smoke-sides">
+                    <div class="smoke-side">
+                        <div class="smoke-head">
+                            <h3>耳机 A</h3>
+                            <span><button class="small" id="smokeRunA" disabled>只测耳机 A</button>
+                            <button class="small stop" id="smokeAbortA" disabled>中止</button></span>
+                        </div>
+                        <div class="smoke-note" id="smokeNoteA"></div>
+                        <div class="smoke-row">
+                            <div class="smoke-head"><span><b>1. 扬声器 + 麦克风</b></span><span class="smoke-state" id="smokeStateAudioA"></span></div>
+                            <div class="smoke-detail" id="smokeDetailAudioA"></div>
+                        </div>
+                        <div class="smoke-row">
+                            <div class="smoke-head"><span><b>2. 写入 SD 卡</b></span><span class="smoke-state" id="smokeStateSdA"></span></div>
+                            <div class="smoke-detail" id="smokeDetailSdA"></div>
+                        </div>
+                        <div class="smoke-row">
+                            <div class="smoke-head"><span><b>3. 蓝牙传输</b> <button class="small" id="smokeDownloadA" disabled>下载录音</button></span><span class="smoke-state" id="smokeStateBleA"></span></div>
+                            <div class="smoke-bar"><div id="smokeBleProgressA"></div></div>
+                            <div class="smoke-detail" id="smokeDetailBleA"></div>
+                        </div>
+                        <div class="smoke-check" id="smokeCheckA" style="display: none;">
+                            <b>电脑复核</b>
+                            <table><tbody id="smokeCheckTableA"></tbody></table>
+                            <div id="smokeCheckTextA"></div>
+                            <canvas id="smokeWaveA"></canvas>
+                            <div class="unit" style="white-space: normal;">黄色:静音段,绿色:测试音,灰色:不计入测量。</div>
+                        </div>
+                    </div>
+                    <div class="smoke-side">
+                        <div class="smoke-head">
+                            <h3>耳机 B</h3>
+                            <span><button class="small" id="smokeRunB" disabled>只测耳机 B</button>
+                            <button class="small stop" id="smokeAbortB" disabled>中止</button></span>
+                        </div>
+                        <div class="smoke-note" id="smokeNoteB"></div>
+                        <div class="smoke-row">
+                            <div class="smoke-head"><span><b>1. 扬声器 + 麦克风</b></span><span class="smoke-state" id="smokeStateAudioB"></span></div>
+                            <div class="smoke-detail" id="smokeDetailAudioB"></div>
+                        </div>
+                        <div class="smoke-row">
+                            <div class="smoke-head"><span><b>2. 写入 SD 卡</b></span><span class="smoke-state" id="smokeStateSdB"></span></div>
+                            <div class="smoke-detail" id="smokeDetailSdB"></div>
+                        </div>
+                        <div class="smoke-row">
+                            <div class="smoke-head"><span><b>3. 蓝牙传输</b> <button class="small" id="smokeDownloadB" disabled>下载录音</button></span><span class="smoke-state" id="smokeStateBleB"></span></div>
+                            <div class="smoke-bar"><div id="smokeBleProgressB"></div></div>
+                            <div class="smoke-detail" id="smokeDetailBleB"></div>
+                        </div>
+                        <div class="smoke-check" id="smokeCheckB" style="display: none;">
+                            <b>电脑复核</b>
+                            <table><tbody id="smokeCheckTableB"></tbody></table>
+                            <div id="smokeCheckTextB"></div>
+                            <canvas id="smokeWaveB"></canvas>
+                            <div class="unit" style="white-space: normal;">黄色:静音段,绿色:测试音,灰色:不计入测量。</div>
+                        </div>
+                    </div>
+                </div>
+                <p class="note">这里只传自检录音。完整录音通过 USB 复制到电脑:用固件仓库里的 tools/earable_dump.py。</p>
+            </section>
+
             <section class="card wide">
                 <div class="log-head">
                     <h2 style="margin: 0;">日志</h2>
@@ -246,8 +369,12 @@
         </div>
     </div>
 
-    <script src="./assets/js/OpenEarable.js"></script>
-    <script src="./assets/js/dual.js"></script>
+    <script src="./assets/js/OpenEarable.js?v=4"></script>
+    <script src="./assets/js/SmokeTestMock.js?v=7"></script>
+    <script src="./assets/js/SmokeTest.js?v=7"></script>
+    <script src="./assets/js/SmokeTestPanel.js?v=1"></script>
+    <script src="./assets/js/dual.js?v=2"></script>
+    <script src="./assets/js/SmokeTestDual.js?v=1"></script>
     <script>
         // switching pages drops the Bluetooth connections: ask first when an earphone is connected
         document.getElementById('modeSwitchLink').addEventListener('click', function (e) {
