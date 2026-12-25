@@ -93,6 +93,12 @@
             --bs-tooltip-bg: white;
         }
 
+        /* single / dual earphone switch */
+        .mode-switch { display: inline-flex; background: #26252a; border-radius: 999px; padding: 3px; gap: 2px; }
+        .mode-switch a, .mode-switch span { padding: 4px 14px; border-radius: 999px; font-size: 13px; line-height: 1.5; text-decoration: none; color: #b0b0b0; white-space: nowrap; }
+        .mode-switch a:hover { color: #ffffff; }
+        .mode-switch .on { background: #77F2A1; color: #10301c; font-weight: 600; }
+
         /* Connection Card */
         .btn-connect {
             background-color: #77F2A1 !important;
@@ -189,6 +195,12 @@
                         <div>
                             <h5 class="m-0 text-white" style=" color: white !important"><img style="height: 30px"
                                     src="./assets/images/logo.png"><span class="ms-2">OpenEarable</span></h5>
+                            <div class="text-center mt-2">
+                                <div class="mode-switch">
+                                    <span class="on">单耳机</span>
+                                    <a href="./dual.html" id="modeSwitchLink">双耳机</a>
+                                </div>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -609,6 +621,15 @@
             }
             selectInner.selectedIndex = 40;
             selectOuter.selectedIndex = 40;
+        });
+    </script>
+    <script>
+        // switching pages drops the Bluetooth connection: ask first when a device is connected
+        document.getElementById('modeSwitchLink').addEventListener('click', function (e) {
+            var connected = typeof openEarable !== 'undefined' && openEarable.bleManager.device;
+            if (connected && !confirm('切换到双耳机页面会断开当前的蓝牙连接,正在进行的记录也会丢失。继续吗?')) {
+                e.preventDefault();
+            }
         });
     </script>
 </body>

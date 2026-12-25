@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>OpenEarable - 双耳机</title>
+    <style>
+        :root {
+            --bg: #161618;
+            --card: #36353b;
+            --field: #26252a;
+            --text: #ffffff;
+            --muted: #b0b0b0;
+            --line: #4a4950;
+            --green: #77F2A1;
+            --red: #f27777;
+            --yellow: #e0f277;
+            --control: #54535e;
+        }
+
+        * { box-sizing: border-box; }
+
+        body {
+            margin: 0;
+            background: var(--bg);
+            color: var(--text);
+            font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+            font-size: 15px;
+            line-height: 1.5;
+        }
+
+        .page { max-width: 1100px; margin: 0 auto; padding: 16px; }
+
+        header { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin: 4px 0 14px; }
+        header h1 { font-size: 22px; margin: 0; font-weight: 600; }
+        header .hint { color: var(--muted); font-size: 13px; }
+
+        /* single / dual earphone switch */
+        .mode-switch { display: inline-flex; background: #26252a; border-radius: 999px; padding: 3px; gap: 2px; }
+        .mode-switch a, .mode-switch span { padding: 4px 14px; border-radius: 999px; font-size: 13px; line-height: 1.5; text-decoration: none; color: #b0b0b0; white-space: nowrap; }
+        .mode-switch a:hover { color: #ffffff; }
+        .mode-switch .on { background: #77F2A1; color: #10301c; font-weight: 600; }
+        header .left { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+
+        .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+        .card { background: var(--card); border-radius: 8px; padding: 16px; min-width: 0; }
+        .card h2 { font-size: 17px; margin: 0 0 10px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+        .wide { grid-column: 1 / -1; }
+
+        .badge { font-size: 12px; font-weight: 500; padding: 1px 9px; border-radius: 999px; background: var(--control); color: var(--muted); }
+        .badge[data-state="ready"] { background: #1f4a31; color: var(--green); }
+        .badge[data-state="connecting"] { background: #4a4a1f; color: var(--yellow); }
+
+        .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+        .device-name { font-size: 16px; overflow-wrap: anywhere; }
+        .facts { display: grid; grid-template-columns: auto 1fr; gap: 2px 14px; margin: 8px 0 12px; color: var(--muted); font-size: 14px; }
+        .facts span:nth-child(even) { color: var(--text); font-variant-numeric: tabular-nums; }
+
+        button {
+            font: inherit;
+            border: 0;
+            border-radius: 6px;
+            padding: 8px 14px;
+            cursor: pointer;
+            color: var(--text);
+            background: var(--control);
+        }
+        button:hover { opacity: 0.9; }
+        button:disabled { opacity: 0.45; cursor: default; }
+        button.go { background: var(--green); color: #10301c; font-weight: 600; }
+        button.stop { background: var(--red); color: #3a1012; font-weight: 600; }
+        button.block { width: 100%; }
+
+        .seal { border-radius: 6px; padding: 9px 11px; margin: 10px 0 8px; background: #4a4950; }
+        .seal[data-kind="good"] { background: #d1e7dd; color: #0f5132; }
+        .seal[data-kind="bad"] { background: #f8d7da; color: #842029; }
+        .seal[data-kind="wait"] { background: #e7f1ff; color: #084298; }
+        .seal .t { font-weight: 600; }
+        .seal .d { font-size: 13px; }
+        .seal-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 13px; color: var(--muted); }
+        .seal-row b { color: var(--text); font-weight: 500; font-variant-numeric: tabular-nums; }
+
+        .settings { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px 16px; }
+        label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 4px; }
+        select, input[type="text"], input[type="number"] {
+            font: inherit;
+            width: 100%;
+            padding: 7px 9px;
+            border-radius: 6px;
+            border: 1px solid var(--line);
+            background: var(--field);
+            color: var(--text);
+        }
+        .field-row { display: flex; gap: 8px; align-items: center; }
+        .field-row select, .field-row input { flex: 1; min-width: 0; }
+        .unit { color: var(--muted); font-size: 13px; white-space: nowrap; }
+
+        .actions { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-top: 16px; }
+        .actions button { min-width: 150px; padding: 11px 18px; font-size: 16px; }
+        #elapsed { color: var(--green); font-variant-numeric: tabular-nums; }
+        #deviceCount { color: var(--muted); font-size: 13px; margin-left: auto; }
+
+        .log-head { display: flex; justify-content: space-between; align-items: center; }
+        #log { height: 220px; overflow-y: auto; background: var(--field); border-radius: 6px; padding: 8px 10px; font-size: 13px; margin-top: 8px; overflow-wrap: anywhere; }
+
+        .note { color: var(--muted); font-size: 13px; margin: 10px 0 0; }
+
+        @media (max-width: 760px) {
+            .grid { grid-template-columns: minmax(0, 1fr); }
+            #deviceCount { margin-left: 0; width: 100%; }
+        }
+    </style>
+</head>
+
+<body>
+    <div class="page">
+        <header>
+            <div class="left">
+                <h1>OpenEarable</h1>
+                <div class="mode-switch">
+                    <a href="./index.html" id="modeSwitchLink">单耳机</a>
+                    <span class="on">双耳机</span>
+                </div>
+            </div>
+            <div class="hint">录音存各自的 microSD 卡,气压计通过蓝牙传到电脑</div>
+        </header>
+
+        <div class="grid">
+            <!-- earphone A -->
+            <section class="card">
+                <h2>耳机 A <span class="badge" id="statusA">未连接</span></h2>
+                <div class="device-name mono" id="nameA">OpenEarable-XXXX</div>
+                <div class="facts">
+                    <span>电量</span><span id="batteryA">–</span>
+                    <span>耳道气压</span><span><span id="pressureA">–</span> Pa</span>
+                </div>
+                <button class="go block" id="connectA">连接耳机 A</button>
+                <button class="stop block" id="disconnectA" hidden>断开</button>
+                <div class="seal" id="sealA">
+                    <div class="t" id="sealTitleA"></div>
+                    <div class="d" id="sealDetailA"></div>
+                </div>
+                <div class="seal-row">
+                    <span>偏离基线 <b id="devA">–</b> Pa,按压最高 <b id="pushA">–</b> Pa</span>
+                    <button id="rebaseA" disabled>重新取基线</button>
+                </div>
+            </section>
+
+            <!-- earphone B -->
+            <section class="card">
+                <h2>耳机 B <span class="badge" id="statusB">未连接</span></h2>
+                <div class="device-name mono" id="nameB">OpenEarable-XXXX</div>
+                <div class="facts">
+                    <span>电量</span><span id="batteryB">–</span>
+                    <span>耳道气压</span><span><span id="pressureB">–</span> Pa</span>
+                </div>
+                <button class="go block" id="connectB">连接耳机 B</button>
+                <button class="stop block" id="disconnectB" hidden>断开</button>
+                <div class="seal" id="sealB">
+                    <div class="t" id="sealTitleB"></div>
+                    <div class="d" id="sealDetailB"></div>
+                </div>
+                <div class="seal-row">
+                    <span>偏离基线 <b id="devB">–</b> Pa,按压最高 <b id="pushB">–</b> Pa</span>
+                    <button id="rebaseB" disabled>重新取基线</button>
+                </div>
+            </section>
+
+            <!-- shared settings -->
+            <section class="card wide">
+                <h2>设置(两只耳机共用)</h2>
+                <div class="settings">
+                    <div>
+                        <label for="baroRate">气压计(蓝牙传到电脑)</label>
+                        <div class="field-row">
+                            <select id="baroRate">
+                                <option value="0">关闭</option>
+                                <option value="10">10</option>
+                                <option value="20">20</option>
+                                <option value="30" selected>30</option>
+                            </select>
+                            <span class="unit">Hz</span>
+                            <button id="applyBaroBtn" disabled>现在开启</button>
+                        </div>
+                    </div>
+                    <div>
+                        <label for="micRate">麦克风(录到 microSD 卡)</label>
+                        <div class="field-row">
+                            <select id="micRate">
+                                <option value="0">不录音</option>
+                                <option value="16000">16,000</option>
+                                <option value="41667">41,667</option>
+                                <option value="50000" selected>50,000</option>
+                                <option value="62500">62,500</option>
+                                <option value="100000">100,000</option>
+                            </select>
+                            <span class="unit">Hz</span>
+                        </div>
+                    </div>
+                    <div>
+                        <label for="micGain">麦克风增益</label>
+                        <div class="field-row">
+                            <select id="micGain"></select>
+                            <span class="unit">dB</span>
+                        </div>
+                    </div>
+                    <div>
+                        <label for="playOn">播放音频的耳机</label>
+                        <select id="playOn">
+                            <option value="none" selected>不播放</option>
+                            <option value="A">只有耳机 A</option>
+                            <option value="B">只有耳机 B</option>
+                            <option value="both">两只都播放</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label for="wavName">播放的文件(microSD 卡上的 WAV)</label>
+                        <input type="text" id="wavName" placeholder="filename.wav" autocomplete="off" spellcheck="false">
+                    </div>
+                    <div>
+                        <label for="sealThreshold">气密判断阈值</label>
+                        <div class="field-row">
+                            <input type="number" id="sealThreshold" value="30" min="1" step="1">
+                            <span class="unit">Pa</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="actions">
+                    <button class="go" id="startBtn" disabled>开始记录</button>
+                    <button class="stop" id="stopBtn" disabled>停止</button>
+                    <span id="elapsed"></span>
+                    <span id="deviceCount"></span>
+                </div>
+                <p class="note">开始时两只耳机同时收到录音指令,但蓝牙指令到达有几十毫秒的差别。采样点级的对齐要靠 USB 同步记录,不是这个页面。</p>
+            </section>
+
+            <section class="card wide">
+                <div class="log-head">
+                    <h2 style="margin: 0;">日志</h2>
+                    <button id="clearLogBtn">清空</button>
+                </div>
+                <div id="log" class="mono"></div>
+            </section>
+        </div>
+    </div>
+
+    <script src="./assets/js/OpenEarable.js"></script>
+    <script src="./assets/js/dual.js"></script>
+    <script>
+        // switching pages drops the Bluetooth connections: ask first when an earphone is connected
+        document.getElementById('modeSwitchLink').addEventListener('click', function (e) {
+            var connected = typeof earables !== 'undefined' && earables.some(function (d) { return d.state !== 'idle'; });
+            if (connected && !confirm('切换到单耳机页面会断开两只耳机的蓝牙连接,正在进行的记录也会丢失。继续吗?')) {
+                e.preventDefault();
+            }
+        });
+    </script>
+</body>
+
+</html>
