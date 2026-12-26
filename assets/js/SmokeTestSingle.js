@@ -4,7 +4,7 @@ $(document).ready(function () {
     if (!$('#smokeCard').length) return;
 
     const LOG = {
-        started: (p) => 'Smoke test started (' + p.sampleRate + ' Hz, tone ' + p.toneHz + ' Hz)',
+        started: (p) => 'Smoke test started (' + p.sampleRate + ' Hz, ' + (SmokeTest.isChirp(p) ? 'chirp 20-50 Hz' : 'tone ' + p.toneHz + ' Hz') + ')',
         error: (text) => 'Smoke test: ' + text,
         failed: () => 'Smoke test failed',
         passed: () => 'Smoke test passed',

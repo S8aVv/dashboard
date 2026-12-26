@@ -6,7 +6,7 @@
 // The BLE protocol is defined in the firmware repo: open-earable/docs/smoke-test-protocol.md
 //
 // This file has no DOM code (tested with node):
-//   1. pure functions: encoding / decoding, CRC32, WAV parsing, tone analysis
+//   1. pure functions: encoding / decoding, CRC32, WAV parsing, chirp and tone analysis
 //   2. SmokeTestClient: runs the protocol over a transport (real BLE or the mock)
 //   3. SerialQueue: one test or download at a time, also with two earphones
 // SmokeTestPanel.js shows one earphone; SmokeTestSingle.js and SmokeTestDual.js connect it to
@@ -35,26 +35,42 @@ const SmokeTest = (function () {
         8: '文件检查失败,无法读回'
     };
 
-    const DEFAULTS = { sampleRate: 50000, toneHz: 1000, silenceMs: 500, toneMs: 1500, gain: 40, amplitude: 5 };
+    // toneHz 0 is the chirp (20 to 50 Hz), any other value a pure tone. toneMs: duration of either.
+    const DEFAULTS = { sampleRate: 50000, toneHz: 0, silenceMs: 1000, toneMs: 3000, gain: 40, amplitude: 50 };
+    // What changes when the user selects the pure tone. The firmware has no default frequency.
+    const TONE_DEFAULTS = { toneHz: 1000, silenceMs: 500, toneMs: 1500, amplitude: 5 };
+
+    const isChirp = (p) => !p.toneHz;
 
     // Firmware default amplitude (%). At 100 kHz the equalizer is off and the speaker is driven
-    // more weakly, so it takes a higher value to reach a similar level.
-    function defaultAmplitude(sampleRate) { return sampleRate === 100000 ? 20 : 5; }
+    // more weakly, so a tone takes a higher value to reach a similar level.
+    function defaultAmplitude(sampleRate, toneHz) {
+        if (!toneHz) return DEFAULTS.amplitude;
+        return sampleRate === 100000 ? 20 : TONE_DEFAULTS.amplitude;
+    }
 
-    // Pass / fail limits. The firmware decides "tone detected" itself (flag bit 3, same
-    // ratio and minimum); the first two are only used for the cross-check in the browser.
+    // Pass / fail limits. The firmware decides "signal detected" itself (flag bit 3, same
+    // ratios and minimums); the first four are only used for the cross-check in the browser.
     const LIMITS = {
         toneRatio: 10,          // tone amplitude / silent amplitude
         toneMinAmplitude: 30,   // int16 units
+        chirpRatio: 2,          // the same for the chirp, which is far weaker: about 40 in open air
+        chirpMinAmplitude: 15,
         // Warnings only, they never fail a check:
         clipLevel: 32767,       // peak at this, or tone amplitude above it: clipping
-        weakAmplitude: 3000,    // tone amplitude below this at default settings: weak signal
+        weakAmplitude: 3000,    // 1 kHz tone amplitude below this at default settings: weak signal
                                 // (one device measured: about 16700 at 50 kHz, 8900 at 100 kHz)
+        noisyAmplitude: 20,     // chirp not detected and the silent part at least this: noise in the room
         silenceSkipMs: 150,     // microphone start-up transient, not measured
-        toneSkipMs: 250,        // playback latency, not measured
+        toneSkipMs: 250,        // playback latency, not measured (tone)
+        chirpSilenceSkipMs: 250,// the microphone needs longer to settle at 30 Hz
+        chirpSilenceMaxMs: 2000,// only the end of a long silent part is used for the amplitude
+        chirpGuardMs: 50,       // left out at both ends of every section of the chirp
         // START_LOOPBACK values the firmware accepts (SmokeTest_Service.cpp), else ERROR 6
         minSilenceMs: 300,
         minToneMs: 400,
+        minChirpSilenceMs: 500,
+        minChirpMs: 1500,
         minToneHz: 100
     };
 
@@ -64,18 +80,54 @@ const SmokeTest = (function () {
         return Math.floor(Math.min(sampleRate, playRate) * 45 / 100);
     }
 
+    // The chirp: frequency f0 to f1 (Hz) from time a to time b (fractions of its duration).
+    const CHIRP = {
+        sections: [
+            { a: 0, b: 1 / 6, f0: 20, f1: 28 },
+            { a: 1 / 6, b: 5 / 6, f0: 28, f1: 38 }, // this one decides pass or fail
+            { a: 5 / 6, b: 1, f0: 38, f1: 50 }
+        ],
+        leadSamples: 2048,      // one block of zeros is played first; the chirp still starts after the silence
+        fadeMs: 20,
+        tailMs: 50,             // zeros played after the chirp
+        segmentMs: 200,         // approximate length of an analysis segment ...
+        maxSegments: 10,        // ... longer in a window with more than this many
+        silentHz: 33            // reference frequency in the silent part
+    };
+
     const TIMING = {
         payload: 0,             // payload size asked for in the first READ, 0 = firmware default
         replyMs: 5000,          // answer to a short command
-        loopbackMarginMs: 15000,// on top of twice silence + tone (recording, then reading it back)
-        openBaseMs: 15000,      // OPEN makes the device read the whole file for the CRC ...
-        openBytesPerMs: 100,    // ... so allow more time for large files
+        loopbackMarginMs: 15000,// on top of the recording and the time to read it back
+        openBaseMs: 15000,      // OPEN makes the device read the whole file for the CRC
+        cardBytesPerMs: 100,    // slowest reading of the card to allow for (after a test, and for OPEN)
+        linkBytesPerMs: 6.6,    // the firmware's default transfer speed is at most this
         stallMs: 10000,         // no usable data at all for this long: resume (every packet restarts it)
         playbackMarginMs: 1500, // the tone has ended this long after silence + tone, also without a link
         abortMs: 3000,          // wait for READ_DONE / idle after ABORT
         maxFailures: 5,         // resumes in a row without real progress
         progressBytes: 4096     // this much new data counts as real progress
     };
+
+    // About the largest size of the recording made with these settings. The firmware goes on
+    // recording for 6 blocks of 3072 samples after the playback; not all of them get into the file.
+    function expectedFileBytes(p) {
+        const ms = p.silenceMs + p.toneMs + (isChirp(p) ? CHIRP.tailMs : 0);
+        return 44 + 2 * (Math.ceil(ms * p.sampleRate / 1000) + 6 * 3072);
+    }
+
+    // How long to wait for LOOPBACK_RESULT: the recording in real time, reading it back, a margin.
+    function loopbackTimeoutMs(p, timing) {
+        const t = timing || TIMING;
+        return Math.ceil(p.silenceMs + p.toneMs + expectedFileBytes(p) / t.cardBytesPerMs + t.loopbackMarginMs);
+    }
+
+    // How long to wait for FILE_INFO. Without a known size: a default recording at 100 kHz.
+    function openTimeoutMs(fileBytes, timing) {
+        const t = timing || TIMING;
+        const size = fileBytes || expectedFileBytes(Object.assign({}, DEFAULTS, { sampleRate: 100000 }));
+        return Math.ceil(t.openBaseMs + size / t.cardBytesPerMs);
+    }
 
     // ---------------------------------------------------------------- encoding
 
@@ -173,7 +225,7 @@ const SmokeTest = (function () {
         return (c ^ 0xFFFFFFFF) >>> 0;
     }
 
-    // ---------------------------------------------------------------- WAV and tone analysis
+    // ---------------------------------------------------------------- WAV, chirp and tone analysis
 
     // Throws an Error when the bytes are not a 16 bit PCM WAV file.
     function parseWav(bytes) {
@@ -259,19 +311,86 @@ const SmokeTest = (function () {
         return best;
     }
 
-    // The same measurement as the firmware makes for LOOPBACK_RESULT.
+    // Phase of the chirp in turns, t seconds after its start; T: duration in seconds.
+    function chirpPhase(t, T) {
+        const x = Math.max(0, Math.min(t, T));
+        if (x < T / 6) return 20 * x + 24 * x * x / T;
+        if (x < 5 * T / 6) {
+            const s = x - T / 6;
+            return 4 * T + 28 * s + 7.5 * s * s / T;
+        }
+        const s = x - 5 * T / 6;
+        return 26 * T + 38 * s + 36 * s * s / T;
+    }
+
+    // Median amplitude of the segments of about 200 ms in a window (ms) against a reference phase
+    // (turns, function of the time in the file in seconds). Each segment has its mean removed. The
+    // median ignores a short noise. Only the amplitudes are combined: the unknown latency turns the phase differently at every frequency.
+    function segmentAmplitude(samples, sampleRate, fromMs, toMs, phase) {
+        const at = (ms) => Math.floor(ms * sampleRate / 1000);
+        const count = Math.min(CHIRP.maxSegments, Math.max(1, Math.floor((toMs - fromMs + CHIRP.segmentMs / 2) / CHIRP.segmentMs)));
+        const n = Math.floor((at(toMs) - at(fromMs)) / count);
+        const amps = [];
+        for (let k = 0; k < count; k++) {
+            const from = at(fromMs) + k * n, to = from + n;
+            if (n <= 0 || to > samples.length) break; // a file cut short: like the firmware, full segments only
+            let mean = 0;
+            for (let i = from; i < to; i++) mean += samples[i];
+            mean /= n;
+            let re = 0, im = 0;
+            for (let i = from; i < to; i++) {
+                const w = 2 * Math.PI * phase(i / sampleRate);
+                re += (samples[i] - mean) * Math.cos(w);
+                im += (samples[i] - mean) * Math.sin(w);
+            }
+            amps.push(2 * Math.sqrt(re * re + im * im) / n);
+        }
+        if (!amps.length) return 0;
+        amps.sort((a, b) => a - b);
+        return (amps[(amps.length - 1) >> 1] + amps[amps.length >> 1]) / 2;
+    }
+
+    // The parts of the chirp that are measured, in ms from the start of the file.
+    function chirpWindows(p) {
+        const g = LIMITS.chirpGuardMs, S = p.silenceMs;
+        const lowEnd = S + Math.floor(p.toneMs / 6), midEnd = S + Math.floor(p.toneMs * 5 / 6);
+        return [[S + g, lowEnd - g], [lowEnd + g, midEnd - g], [midEnd + g, S + p.toneMs - g]];
+    }
+
+    // The firmware compares the rounded values that it reports.
+    function isDetected(ampTone, ampSilence, chirp) {
+        const a = Math.round(ampTone), b = Math.round(ampSilence);
+        return chirp ? a >= LIMITS.chirpMinAmplitude && a >= LIMITS.chirpRatio * b
+            : a >= LIMITS.toneMinAmplitude && a >= LIMITS.toneRatio * b;
+    }
+
+    // The same measurement as the firmware makes for LOOPBACK_RESULT. In chirp mode ampTone is
+    // the 28-38 Hz section, and sections has the amplitudes of all three.
     function analyzeRecording(samples, sampleRate, p) {
-        const at = (ms) => Math.min(samples.length, Math.round(ms * sampleRate / 1000));
-        const s0 = at(LIMITS.silenceSkipMs), s1 = at(p.silenceMs);
-        const t0 = at(p.silenceMs + LIMITS.toneSkipMs), t1 = at(p.silenceMs + p.toneMs);
+        const at = (ms) => Math.min(samples.length, Math.floor(ms * sampleRate / 1000));
+        const s0 = at(isChirp(p) ? LIMITS.chirpSilenceSkipMs : LIMITS.silenceSkipMs), s1 = at(p.silenceMs);
+        const t0 = at(p.silenceMs + (isChirp(p) ? LIMITS.chirpGuardMs : LIMITS.toneSkipMs)), t1 = at(p.silenceMs + p.toneMs);
         const silence = levels(samples, s0, s1);
         const tone = levels(samples, t0, t1);
+        if (isChirp(p)) {
+            const windows = chirpWindows(p);
+            const reference = (t) => chirpPhase(t - p.silenceMs / 1000, p.toneMs / 1000);
+            const sections = windows.map((w) => segmentAmplitude(samples, sampleRate, w[0], w[1], reference));
+            const silentFrom = Math.max(LIMITS.chirpSilenceSkipMs, p.silenceMs - LIMITS.chirpSilenceMaxMs);
+            const ampSilent = segmentAmplitude(samples, sampleRate, silentFrom, p.silenceMs, (t) => CHIRP.silentHz * t);
+            return {
+                ampSilence: ampSilent, ampTone: sections[1], sections: sections,
+                rmsSilence: silence.rms, rmsTone: tone.rms, peak: tone.peak,
+                toneDetected: isDetected(sections[1], ampSilent, true),
+                silenceRange: [at(silentFrom), s1], toneRange: windows[1].map(at)
+            };
+        }
         const ampSilence = goertzel(samples, s0, s1, p.toneHz, sampleRate);
         const ampTone = goertzel(samples, t0, t1, p.toneHz, sampleRate);
         return {
             ampSilence: ampSilence, ampTone: ampTone,
             rmsSilence: silence.rms, rmsTone: tone.rms, peak: tone.peak,
-            toneDetected: ampTone >= LIMITS.toneRatio * ampSilence && ampTone >= LIMITS.toneMinAmplitude,
+            toneDetected: isDetected(ampTone, ampSilence, false),
             peakHz: findPeakFrequency(samples, t0, t1, p.toneHz, sampleRate),
             silenceRange: [s0, s1], toneRange: [t0, t1]
         };
@@ -286,10 +405,22 @@ const SmokeTest = (function () {
     function loopbackWarnings(result, params) {
         const warnings = [];
         if (result.peak >= LIMITS.clipLevel || result.ampTone > LIMITS.clipLevel) warnings.push('削波,请调低音量');
-        const atDefaults = params.toneHz === DEFAULTS.toneHz && params.gain === DEFAULTS.gain &&
-            params.amplitude === defaultAmplitude(params.sampleRate);
+        // Not for the chirp: weakAmplitude is for the 1 kHz tone. The chirp is only a few times
+        // above its detection limit on a good device, so there is no room for a warning.
+        const atDefaults = params.toneHz === TONE_DEFAULTS.toneHz && params.gain === DEFAULTS.gain &&
+            params.amplitude === defaultAmplitude(params.sampleRate, params.toneHz);
         if ((result.flags & FLAG.TONE) && atDefaults && result.ampTone < LIMITS.weakAmplitude) warnings.push('扬声器或麦克风信号偏弱');
         return warnings;
+    }
+
+    // At 100 kHz the chirp is played 10 times weaker.
+    const CHIRP_100K_TEXT = '100 kHz 下 chirp 的播放强度只有约十分之一,在开放空气中检测不到,自检预计会失败(不代表耳机有故障)。请改用 50000 Hz,或选“单音”。';
+
+    // What to add to the result when the signal was not detected, or ''.
+    function notDetectedHint(result, params) {
+        if (!isChirp(params)) return params.sampleRate === 100000 ? '100 kHz 录音偶尔会丢失小段数据,请再运行一次。' : '';
+        if (params.sampleRate === 100000) return CHIRP_100K_TEXT;
+        return result.ampSilence >= LIMITS.noisyAmplitude ? '环境低频噪声较大,请在安静时重测。' : '';
     }
 
     // ---------------------------------------------------------------- protocol client
@@ -402,7 +533,7 @@ const SmokeTest = (function () {
         async runLoopback(params, onState) {
             this.interrupted = null;
             let started = false;
-            const total = 2 * (params.silenceMs + params.toneMs) + this.t.loopbackMarginMs;
+            const total = loopbackTimeoutMs(params, this.t);
             const overall = Date.now() + total;
             const lateText = '录音自检超时:' + (total / 1000).toFixed(0) + ' 秒内没有收到结果';
             try {
@@ -443,7 +574,7 @@ const SmokeTest = (function () {
             this.interrupted = null;
             let job = null;
             try {
-                const openMs = this.t.openBaseMs + (o.expectedSize || 0) / this.t.openBytesPerMs;
+                const openMs = openTimeoutMs(o.expectedSize || (o.partial && o.partial.size), this.t);
                 const info = await this._retryWhileBusy(() =>
                     this._exchange(encodeOpen(SMOKE_FILE_INDEX), openMs, '打开文件超时', (msg, ok) => {
                         if (msg.type === 'fileInfo' && msg.index === SMOKE_FILE_INDEX) ok(msg);
@@ -573,7 +704,7 @@ const SmokeTest = (function () {
     // ---------------------------------------------------------------- order of the tests
 
     // Runs tasks one after the other, first come first served. Two earphones must not play the
-    // test tone at the same time: one microphone could pick up the other speaker, and a dead
+    // test signal at the same time: one microphone could pick up the other speaker, and a dead
     // speaker would pass. key: the earphone a task belongs to.
     class SerialQueue {
         constructor(onChange) {
@@ -640,10 +771,12 @@ const SmokeTest = (function () {
     }
 
     return {
-        OP, MSG, STATE, FLAG, ERR, SMOKE_FILE_INDEX, ERROR_TEXT, DEFAULTS, LIMITS, TIMING,
+        OP, MSG, STATE, FLAG, ERR, SMOKE_FILE_INDEX, ERROR_TEXT, DEFAULTS, TONE_DEFAULTS, LIMITS, CHIRP, TIMING,
+        isChirp, expectedFileBytes, loopbackTimeoutMs, openTimeoutMs,
         encodeStartLoopback, encodeOpen, encodeRead, encodeAbort, encodeClose,
         decodeStatus, decodeData, crc32, parseWav, goertzel, levels,
-        findPeakFrequency, analyzeRecording, ratioDb, maxToneHz, defaultAmplitude, loopbackWarnings, SmokeError, SmokeTestClient,
+        findPeakFrequency, chirpPhase, chirpWindows, segmentAmplitude, analyzeRecording, ratioDb, maxToneHz, defaultAmplitude, isDetected, loopbackWarnings,
+        notDetectedHint, CHIRP_100K_TEXT, SmokeError, SmokeTestClient,
         SerialQueue, recordingFileName, summarizeRuns
     };
 })();

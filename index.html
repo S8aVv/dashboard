@@ -530,7 +530,7 @@
                                 <span id="smokeMockLabel" class="ms-2 px-2" style="display: none; border-radius: 6px; background: #e0f277; color: black; font-size: 0.7em;">模拟模式</span>
                             </h5>
                             <div class="tooltip-indicator" data-toggle="tooltip"
-                                title="考前自检:录音并播放测试音,检查 SD 卡上的录音文件。之后可以手动通过蓝牙把自检录音传到电脑。">
+                                title="考前自检:录音并播放测试信号(默认 chirp 20–50 Hz),检查 SD 卡上的录音文件。之后可以手动通过蓝牙把自检录音传到电脑。">
                                 <div>?</div>
                             </div>
                         </div>
@@ -550,14 +550,20 @@
                                                 <option value="50000">50000</option>
                                                 <option value="100000">100000(实验性)</option>
                                             </select><span class="ms-1">Hz</span></label>
-                                        <label class="d-flex align-items-center">测试音频率
+                                        <label class="d-flex align-items-center">测试信号
+                                            <select disabled id="smokeSignal"
+                                                class="is-connect-enabled form-select form-select-sm ms-2" style="width: 210px;">
+                                                <option value="chirp">Chirp 20–50 Hz(默认)</option>
+                                                <option value="tone">单音</option>
+                                            </select></label>
+                                        <div id="smokeToneField"><label class="d-flex align-items-center">单音频率
                                             <input disabled id="smokeTone" type="number" min="100" max="22500" step="1"
-                                                class="is-connect-enabled form-control form-control-sm ms-2" style="width: 80px;"><span class="ms-1">Hz</span></label>
+                                                class="is-connect-enabled form-control form-control-sm ms-2" style="width: 80px;"><span class="ms-1">Hz</span></label></div>
                                         <label class="d-flex align-items-center">静音时长
-                                            <input disabled id="smokeSilenceMs" type="number" min="300" max="10000" step="1"
+                                            <input disabled id="smokeSilenceMs" type="number" min="500" max="10000" step="1"
                                                 class="is-connect-enabled form-control form-control-sm ms-2" style="width: 80px;"><span class="ms-1">ms</span></label>
-                                        <label class="d-flex align-items-center">测试音时长
-                                            <input disabled id="smokeToneMs" type="number" min="400" max="10000" step="1"
+                                        <label class="d-flex align-items-center">信号时长
+                                            <input disabled id="smokeToneMs" type="number" min="1500" max="10000" step="1"
                                                 class="is-connect-enabled form-control form-control-sm ms-2" style="width: 80px;"><span class="ms-1">ms</span></label>
                                         <label class="d-flex align-items-center">麦克风增益
                                             <input disabled id="smokeGain" type="number" min="1" max="80" step="1"
@@ -566,7 +572,7 @@
                                             <input disabled id="smokeAmplitude" type="number" min="1" max="100" step="1"
                                                 class="is-connect-enabled form-control form-control-sm ms-2" style="width: 80px;"><span class="ms-1">%</span></label>
                                     </div>
-                                    <div id="smokeRateHint" class="mt-2" style="display: none; color: #e0f277;">100 kHz 为实验性:均衡器不起作用,默认音量已相应调高到 20%。</div>
+                                    <div id="smokeRateHint" class="mt-2" style="display: none; color: #e0f277;"></div>
                                 </details>
                                 <div class="mt-3">
                                     <div class="d-flex flex-row justify-content-between align-items-center">
@@ -601,7 +607,7 @@
                                     <table class="mt-1"><tbody id="smokeCheckTable"></tbody></table>
                                     <div id="smokeCheckText" class="mt-1"></div>
                                     <canvas id="smokeWave" class="mt-2" style="width: 100%; height: 110px; display: block;"></canvas>
-                                    <div style="color: #b0b0b0;">黄色:静音段,绿色:测试音,灰色:不计入测量。</div>
+                                    <div style="color: #b0b0b0;">黄色:静音段,绿色:用于判定的信号(chirp 为 28–38 Hz 段),灰色:不用于判定。</div>
                                 </div>
                             </div>
                         </div>
@@ -656,10 +662,10 @@
     <script src="./assets/js/AudioManager.js"></script>
     <script src="./assets/js/SensorManager.js?v=6"></script>
     <script src="./assets/js/SealMonitor.js?v=4"></script>
-    <script src="./assets/js/SmokeTestMock.js?v=7"></script>
-    <script src="./assets/js/SmokeTest.js?v=7"></script>
-    <script src="./assets/js/SmokeTestPanel.js?v=1"></script>
-    <script src="./assets/js/SmokeTestSingle.js?v=1"></script>
+    <script src="./assets/js/SmokeTestMock.js?v=9"></script>
+    <script src="./assets/js/SmokeTest.js?v=9"></script>
+    <script src="./assets/js/SmokeTestPanel.js?v=3"></script>
+    <script src="./assets/js/SmokeTestSingle.js?v=2"></script>
     <script>
         /* initialization tasks */
 

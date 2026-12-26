@@ -44,7 +44,7 @@ const dualSmoke = {
 
 document.addEventListener('DOMContentLoaded', () => {
     const LOG = {
-        started: (p) => '自检开始(' + p.sampleRate + ' Hz,测试音 ' + p.toneHz + ' Hz)',
+        started: (p) => '自检开始(' + p.sampleRate + ' Hz,' + (SmokeTest.isChirp(p) ? 'chirp 20–50 Hz' : '测试音 ' + p.toneHz + ' Hz') + ')',
         error: (text) => '自检:' + text,
         failed: () => '自检未通过',
         passed: () => '自检第 1、2 项通过',

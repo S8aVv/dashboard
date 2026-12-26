@@ -276,16 +276,25 @@
                             </div>
                         </div>
                         <div>
-                            <label for="smokeTone">测试音频率</label>
+                            <label for="smokeSignal">测试信号</label>
+                            <div class="field-row">
+                                <select id="smokeSignal">
+                                    <option value="chirp">Chirp 20–50 Hz(默认)</option>
+                                    <option value="tone">单音</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div id="smokeToneField">
+                            <label for="smokeTone">单音频率</label>
                             <div class="field-row"><input type="number" id="smokeTone" min="100" max="22500" step="1"><span class="unit">Hz</span></div>
                         </div>
                         <div>
                             <label for="smokeSilenceMs">静音时长</label>
-                            <div class="field-row"><input type="number" id="smokeSilenceMs" min="300" max="10000" step="1"><span class="unit">ms</span></div>
+                            <div class="field-row"><input type="number" id="smokeSilenceMs" min="500" max="10000" step="1"><span class="unit">ms</span></div>
                         </div>
                         <div>
-                            <label for="smokeToneMs">测试音时长</label>
-                            <div class="field-row"><input type="number" id="smokeToneMs" min="400" max="10000" step="1"><span class="unit">ms</span></div>
+                            <label for="smokeToneMs">信号时长</label>
+                            <div class="field-row"><input type="number" id="smokeToneMs" min="1500" max="10000" step="1"><span class="unit">ms</span></div>
                         </div>
                         <div>
                             <label for="smokeGain">麦克风增益</label>
@@ -296,7 +305,7 @@
                             <div class="field-row"><input type="number" id="smokeAmplitude" min="1" max="100" step="1"><span class="unit">%</span></div>
                         </div>
                     </div>
-                    <div id="smokeRateHint" style="display: none; color: var(--yellow); margin-top: 8px;">100 kHz 为实验性:均衡器不起作用,默认音量已相应调高到 20%。</div>
+                    <div id="smokeRateHint" style="display: none; color: var(--yellow); margin-top: 8px;"></div>
                 </details>
                 <div class="smoke-sides">
                     <div class="smoke-side">
@@ -324,7 +333,7 @@
                             <table><tbody id="smokeCheckTableA"></tbody></table>
                             <div id="smokeCheckTextA"></div>
                             <canvas id="smokeWaveA"></canvas>
-                            <div class="unit" style="white-space: normal;">黄色:静音段,绿色:测试音,灰色:不计入测量。</div>
+                            <div class="unit" style="white-space: normal;">黄色:静音段,绿色:用于判定的信号(chirp 为 28–38 Hz 段),灰色:不用于判定。</div>
                         </div>
                     </div>
                     <div class="smoke-side">
@@ -352,7 +361,7 @@
                             <table><tbody id="smokeCheckTableB"></tbody></table>
                             <div id="smokeCheckTextB"></div>
                             <canvas id="smokeWaveB"></canvas>
-                            <div class="unit" style="white-space: normal;">黄色:静音段,绿色:测试音,灰色:不计入测量。</div>
+                            <div class="unit" style="white-space: normal;">黄色:静音段,绿色:用于判定的信号(chirp 为 28–38 Hz 段),灰色:不用于判定。</div>
                         </div>
                     </div>
                 </div>
@@ -370,11 +379,11 @@
     </div>
 
     <script src="./assets/js/OpenEarable.js?v=4"></script>
-    <script src="./assets/js/SmokeTestMock.js?v=7"></script>
-    <script src="./assets/js/SmokeTest.js?v=7"></script>
-    <script src="./assets/js/SmokeTestPanel.js?v=1"></script>
+    <script src="./assets/js/SmokeTestMock.js?v=9"></script>
+    <script src="./assets/js/SmokeTest.js?v=9"></script>
+    <script src="./assets/js/SmokeTestPanel.js?v=3"></script>
     <script src="./assets/js/dual.js?v=2"></script>
-    <script src="./assets/js/SmokeTestDual.js?v=1"></script>
+    <script src="./assets/js/SmokeTestDual.js?v=2"></script>
     <script>
         // switching pages drops the Bluetooth connections: ask first when an earphone is connected
         document.getElementById('modeSwitchLink').addEventListener('click', function (e) {

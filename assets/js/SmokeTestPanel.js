@@ -22,6 +22,8 @@ const { SmokeTestPanel, SmokeTestSettings } = (function () {
     const seconds = (ms) => ms < 60000 ? (ms / 1000).toFixed(1) + ' 秒'
         : Math.floor(ms / 60000) + ' 分 ' + Math.floor(ms % 60000 / 1000) + ' 秒';
 
+    const signalName = (params) => S.isChirp(params) ? 'chirp' : '测试音';
+
     function progressText(p) {
         const kbps = p.elapsedMs > 0 ? (p.received - p.resumedFrom) / p.elapsedMs : 0;
         const left = kbps > 0 ? (p.size - p.received) / kbps : 0;
@@ -50,6 +52,7 @@ const { SmokeTestPanel, SmokeTestSettings } = (function () {
     }
 
     // Min / max envelope; the measured parts are drawn in colour, the skipped parts in grey.
+    // Centred and scaled without the microphone's start-up, which is far larger than the chirp.
     function drawWave(canvas, wav, a, params) {
         const scale = window.devicePixelRatio || 1;
         const w = canvas.clientWidth, h = canvas.clientHeight;
@@ -59,7 +62,14 @@ const { SmokeTestPanel, SmokeTestSettings } = (function () {
         g.scale(scale, scale);
         const s = wav.samples, axis = 16, mid = (h - axis) / 2;
         if (!s.length || w < 1) return;
-        const max = Math.max(1, S.levels(s, 0, s.length).peak);
+        const start = a.silenceRange[0] < s.length ? a.silenceRange[0] : 0;
+        let min = 32767, max = -32768;
+        for (let i = start; i < s.length; i++) {
+            if (s[i] < min) min = s[i];
+            if (s[i] > max) max = s[i];
+        }
+        const centre = (min + max) / 2, half = Math.max(1, (max - min) / 2);
+        const yOf = (v) => mid - Math.max(-1, Math.min(1, (v - centre) / half)) * (mid - 2);
         for (let x = 0; x < w; x++) {
             const from = Math.floor(x * s.length / w);
             const to = Math.max(from + 1, Math.floor((x + 1) * s.length / w));
@@ -70,8 +80,7 @@ const { SmokeTestPanel, SmokeTestSettings } = (function () {
             }
             const inside = (r) => from >= r[0] && from < r[1];
             g.fillStyle = inside(a.toneRange) ? '#77F2A1' : inside(a.silenceRange) ? '#e0f277' : '#85838f';
-            const y = mid - hi / max * (mid - 2);
-            g.fillRect(x, y, 1, Math.max(1, (hi - lo) / max * (mid - 2)));
+            g.fillRect(x, yOf(hi), 1, Math.max(1, yOf(lo) - yOf(hi)));
         }
         const total = s.length / wav.sampleRate;
         const toneX = params.silenceMs / 1000 / total * w;
@@ -99,33 +108,49 @@ const { SmokeTestPanel, SmokeTestSettings } = (function () {
             const el = this.el = (id) => document.getElementById(id);
             const d = S.DEFAULTS;
             el('smokeRate').value = String(d.sampleRate);
-            el('smokeTone').value = d.toneHz;
-            el('smokeSilenceMs').value = d.silenceMs;
-            el('smokeToneMs').value = d.toneMs;
+            el('smokeSignal').value = 'chirp';
+            el('smokeTone').value = S.TONE_DEFAULTS.toneHz;
             el('smokeGain').value = d.gain;
-            el('smokeAmplitude').value = d.amplitude;
-            el('smokeSilenceMs').min = S.LIMITS.minSilenceMs;
-            el('smokeToneMs').min = S.LIMITS.minToneMs;
             el('smokeTone').min = S.LIMITS.minToneHz;
-            this._rateChanged();
+            this._signalChanged();
+            el('smokeSignal').addEventListener('change', () => this._signalChanged());
             el('smokeRate').addEventListener('change', () => this._rateChanged());
             el('smokeAmplitude').addEventListener('input', () => {
                 // typing the default value again (or clearing the field) goes back to following the rate
                 const v = el('smokeAmplitude').value;
-                this.amplitudeEdited = v !== '' && Number(v) !== S.defaultAmplitude(Number(el('smokeRate').value));
+                this.amplitudeEdited = v !== '' && Number(v) !== this._defaultAmplitude;
             });
+        }
+
+        get _chirp() { return this.el('smokeSignal').value === 'chirp'; }
+
+        get _defaultAmplitude() { return S.defaultAmplitude(Number(this.el('smokeRate').value), this._chirp ? 0 : S.TONE_DEFAULTS.toneHz); }
+
+        // Durations and amplitude go back to the defaults of the new signal: the amplitude of the
+        // chirp would be far too loud for a tone. Only a tone has a frequency.
+        _signalChanged() {
+            const chirp = this._chirp, d = chirp ? S.DEFAULTS : S.TONE_DEFAULTS;
+            this.el('smokeToneField').style.display = chirp ? 'none' : '';
+            this.el('smokeToneMs').min = chirp ? S.LIMITS.minChirpMs : S.LIMITS.minToneMs;
+            this.el('smokeToneMs').value = d.toneMs;
+            this.el('smokeSilenceMs').min = chirp ? S.LIMITS.minChirpSilenceMs : S.LIMITS.minSilenceMs;
+            this.el('smokeSilenceMs').value = d.silenceMs;
+            this.amplitudeEdited = false;
+            this._rateChanged();
         }
 
         // The highest tone frequency and the default amplitude depend on the sample rate.
         _rateChanged() {
             const rate = Number(this.el('smokeRate').value);
             this.el('smokeTone').max = S.maxToneHz(rate);
-            if (!this.amplitudeEdited) this.el('smokeAmplitude').value = S.defaultAmplitude(rate);
+            if (!this.amplitudeEdited) this.el('smokeAmplitude').value = this._defaultAmplitude;
+            this.el('smokeRateHint').textContent = this._chirp ? S.CHIRP_100K_TEXT
+                : '100 kHz 为实验性:均衡器不起作用,默认音量已相应调高到 20%。';
             this.el('smokeRateHint').style.display = rate === 100000 ? '' : 'none';
         }
 
         setDisabled(disabled) {
-            ['smokeRate', 'smokeTone', 'smokeSilenceMs', 'smokeToneMs', 'smokeGain', 'smokeAmplitude']
+            ['smokeRate', 'smokeSignal', 'smokeTone', 'smokeSilenceMs', 'smokeToneMs', 'smokeGain', 'smokeAmplitude']
                 .forEach((id) => { this.el(id).disabled = disabled; });
         }
 
@@ -141,12 +166,22 @@ const { SmokeTestPanel, SmokeTestSettings } = (function () {
             };
             return {
                 sampleRate: Number(this.el('smokeRate').value),
-                toneHz: read('smokeTone', '测试音频率'),
+                toneHz: this._chirp ? 0 : read('smokeTone', '单音频率'),
                 silenceMs: read('smokeSilenceMs', '静音时长'),
-                toneMs: read('smokeToneMs', '测试音时长'),
+                toneMs: read('smokeToneMs', '信号时长'),
                 gain: read('smokeGain', '麦克风增益'),
                 amplitude: read('smokeAmplitude', '音量')
             };
+        }
+
+        // For a recording that was not made in this page session: assume the chirp, with the
+        // durations entered here if they are valid and meant for the chirp, else the default ones.
+        assumed() {
+            try {
+                const p = this.read();
+                if (S.isChirp(p)) return p;
+            } catch (e) { /* use the defaults */ }
+            return S.DEFAULTS;
         }
     }
 
@@ -171,7 +206,9 @@ const { SmokeTestPanel, SmokeTestSettings } = (function () {
             this.device = null;
             this.deviceId = undefined;  // the earphone connected last
             this.deviceName = '';
-            this.lastRun = null;        // { params, result } of the last loopback test in this page session
+            // { params, result } of the last loopback test in this page session. result is null when
+            // the test began but no result arrived.
+            this.lastRun = null;
             this.partial = null;        // what an interrupted download left, see SmokeTestClient.download
             // kept as single functions, so subscribing again after a reconnect adds no duplicates
             this._onStatus = (event) => { if (this.client) this.client.handleStatus(copyBytes(event)); };
@@ -235,8 +272,9 @@ const { SmokeTestPanel, SmokeTestSettings } = (function () {
         showLoopbackResult(r, params) {
             const tone = (r.flags & S.FLAG.TONE) !== 0;
             this.row('Audio', tone ? 'pass' : 'fail',
-                (tone ? '' : '没有检测到测试音。' + (r.sampleRate === 100000 ? '100 kHz 录音偶尔会丢失小段数据,请再运行一次。' : '')) +
-                '测试音幅度 ' + num(r.ampTone) + ',静音段 ' + num(r.ampSilence) + ',相差 ' + S.ratioDb(r.ampTone, r.ampSilence).toFixed(1) + ' dB。' +
+                (tone ? '' : '没有检测到' + (S.isChirp(params) ? ' chirp' : '测试音') + '。' + S.notDetectedHint(r, params)) +
+                (S.isChirp(params) ? '28–38 Hz 段幅度 ' : params.toneHz + ' Hz 测试音幅度 ') + num(r.ampTone) +
+                ',静音段 ' + num(r.ampSilence) + ',信噪比 ' + S.ratioDb(r.ampTone, r.ampSilence).toFixed(1) + ' dB。' +
                 'RMS ' + num(r.rmsTone) + ' / ' + num(r.rmsSilence) + ',峰值 ' + num(r.peak) + '。');
             const warnings = S.loopbackWarnings(r, params);
             if (warnings.length) {
@@ -267,9 +305,13 @@ const { SmokeTestPanel, SmokeTestSettings } = (function () {
             }
         }
 
-        // fw: the firmware's LOOPBACK_RESULT, or null when there is none in this page session.
-        // Returns true when the browser agrees with the firmware (without fw: when it found the tone).
-        showCrossCheck(bytes, params, fw) {
+        // run: the lastRun that made the recording, or null when this page does not know it.
+        // Returns true when the browser agrees with the firmware (without a result of the
+        // firmware: when it found the signal).
+        showCrossCheck(bytes, run) {
+            const params = run ? run.params : this.o.settings.assumed();
+            const fw = run && run.result;
+            const chirp = S.isChirp(params);
             this.el('smokeCheck').style.display = '';
             const table = this.el('smokeCheckTable'), text = this.el('smokeCheckText'), canvas = this.el('smokeWave');
             let wav, a;
@@ -286,11 +328,16 @@ const { SmokeTestPanel, SmokeTestSettings } = (function () {
             const yes = (v) => v ? '是' : '否';
             const rows = [
                 ['', '固件', '电脑'],
-                ['测试音幅度', fw && num(fw.ampTone), num(a.ampTone)],
+                // the firmware reports the two outer sections only on USB serial
+                ...(chirp ? [
+                    ['20–28 Hz 段幅度', '–', num(a.sections[0])],
+                    ['28–38 Hz 段幅度(判定)', fw && num(fw.ampTone), num(a.ampTone)],
+                    ['38–50 Hz 段幅度', '–', num(a.sections[2])]
+                ] : [['测试音幅度', fw && num(fw.ampTone), num(a.ampTone)]]),
                 ['静音段幅度', fw && num(fw.ampSilence), num(a.ampSilence)],
-                ['相差(dB)', fw && S.ratioDb(fw.ampTone, fw.ampSilence).toFixed(1), S.ratioDb(a.ampTone, a.ampSilence).toFixed(1)],
-                ['RMS 测试音 / 静音', fw && num(fw.rmsTone) + ' / ' + num(fw.rmsSilence), num(a.rmsTone) + ' / ' + num(a.rmsSilence)],
-                ['检测到测试音', yes(fwTone), yes(a.toneDetected)]
+                ['信噪比(dB)', fw && S.ratioDb(fw.ampTone, fw.ampSilence).toFixed(1), S.ratioDb(Math.round(a.ampTone), Math.round(a.ampSilence)).toFixed(1)], // rounded like the firmware's values
+                ['RMS ' + signalName(params) + ' / 静音', fw && num(fw.rmsTone) + ' / ' + num(fw.rmsSilence), num(a.rmsTone) + ' / ' + num(a.rmsSilence)],
+                [chirp ? '检测到 chirp' : '检测到测试音', yes(fwTone), yes(a.toneDetected)]
             ].map((r) => fw ? r : [r[0], r[2]]);
             table.textContent = '';
             rows.forEach((r) => {
@@ -304,8 +351,9 @@ const { SmokeTestPanel, SmokeTestSettings } = (function () {
             });
 
             const same = fwTone === a.toneDetected;
-            let verdict = !fw ? '本页还没有运行过自检,没有固件结果可比较;按当前设置分析。' : same ? '固件与电脑的结论一致。' : '固件与电脑的结论不一致,请检查录音。';
-            if (a.ampTone >= S.LIMITS.toneMinAmplitude && Math.abs(a.peakHz / params.toneHz - 1) > 0.005) {
+            let verdict = !run ? '本页没有这份录音的自检记录,不知道它用的是哪种信号:按 chirp(静音 ' + params.silenceMs + ' ms,chirp ' + params.toneMs + ' ms)分析,没有固件结果可比较。'
+                : !fw ? '上次自检没有收到固件结果,只有电脑的分析。' : same ? '固件与电脑的结论一致。' : '固件与电脑的结论不一致,请检查录音。';
+            if (!chirp && a.ampTone >= S.LIMITS.toneMinAmplitude && Math.abs(a.peakHz / params.toneHz - 1) > 0.005) {
                 verdict += '录音中最强的频率是 ' + a.peakHz.toFixed(0) + ' Hz,不是 ' + params.toneHz + ' Hz,播放与录音的采样率可能不一致。';
             }
             text.textContent = verdict;
@@ -362,6 +410,7 @@ const { SmokeTestPanel, SmokeTestSettings } = (function () {
             }
             this.note('');
             // the recording on the card is about to be replaced
+            const previousRun = this.lastRun;
             this.lastRun = null;
             this.partial = null;
             this.o.log('started', params);
@@ -371,8 +420,13 @@ const { SmokeTestPanel, SmokeTestSettings } = (function () {
             this.row('Audio', 'run', '正在启动…');
             this.row('Sd', 'run', '等待录音结束…');
             try {
-                result = await this.client.runLoopback(params, (state) => this.row('Audio', 'run', STATE_TEXT[state] || ''));
+                result = await this.client.runLoopback(params, (state) => {
+                    this.lastRun = { params: params, result: null };
+                    this.row('Audio', 'run', STATE_TEXT[state] || '');
+                });
             } catch (e) {
+                // refused by the earphone: the recording of the run before is still there
+                if (!this.lastRun && e.kind === 'device') this.lastRun = previousRun;
                 if (isUserStop(e)) {
                     this.resetRows();
                     this.note('已中止');
@@ -383,7 +437,7 @@ const { SmokeTestPanel, SmokeTestSettings } = (function () {
                 this.o.log('error', errorText(e), isUserStop(e) ? 'WARNING' : 'ERROR');
                 if (e.kind === 'disconnected') {
                     // The earphone finishes its test without the link: keep the next one in the
-                    // queue waiting until the tone must have ended.
+                    // queue waiting until the signal must have ended.
                     await new Promise((r) => setTimeout(r, Math.max(0, quietAt - Date.now())));
                 }
                 return isUserStop(e) || e.kind === 'disconnected' ? e.kind : 'fail';
@@ -395,7 +449,8 @@ const { SmokeTestPanel, SmokeTestSettings } = (function () {
                 this.o.log('failed', '', 'ERROR');
                 return 'fail';
             }
-            this.row('Ble', 'idle', '需要时点“下载录音”,通过蓝牙把录音传到电脑。');
+            this.row('Ble', 'idle', '需要时点“下载录音”,通过蓝牙把录音传到电脑(约 ' + num(result.dataBytes / 1000) +
+                ' kB,至少需要 ' + seconds(result.dataBytes / S.TIMING.linkBytesPerMs) + ')。');
             this.note('第 1、2 项通过' + (warned ? ',但第 1 项有警告' : '') + '。录音可以用第 3 项的“下载录音”按钮通过蓝牙下载', warned ? 'warn' : 'good');
             this.o.log(warned ? 'passedWithWarning' : 'passed', '', warned ? 'WARNING' : 'SUCCESS');
             return warned ? 'warn' : 'pass';
@@ -419,7 +474,7 @@ const { SmokeTestPanel, SmokeTestSettings } = (function () {
             try {
                 r = await this.client.download({
                     partial: this.partial,
-                    expectedSize: run ? run.result.dataBytes : 0,
+                    expectedSize: run ? (run.result ? run.result.dataBytes : S.expectedFileBytes(run.params)) : 0,
                     onProgress: this.progressReporter()
                 });
             } catch (e) {
@@ -435,20 +490,13 @@ const { SmokeTestPanel, SmokeTestSettings } = (function () {
             if (r.crcOk) saveFile(r.bytes, S.recordingFileName(this.o.fileLabels(this.deviceName), new Date()));
             this.o.log(r.crcOk ? 'saved' : 'crcMismatch', '', r.crcOk ? 'SUCCESS' : 'ERROR');
 
-            let agrees = false;
-            try {
-                agrees = this.showCrossCheck(r.bytes, run ? run.params : this.o.settings.read(), run && run.result);
-            } catch (e) { // settings outside their range
-                this.hideCheck();
-                this.note((r.crcOk ? '录音已保存到电脑,但无法复核:' : '') + errorText(e), 'warn');
-                return r.crcOk ? 'warn' : 'fail';
-            }
+            const agrees = this.showCrossCheck(r.bytes, run);
             if (!r.crcOk) {
                 this.note('蓝牙传输未通过', 'bad');
                 return 'fail';
             }
             if (!agrees) {
-                this.note(run ? '录音已保存到电脑,但电脑复核的结论不同,请看下方' : '录音已保存到电脑,但没有检测到测试音,请看下方', 'warn');
+                this.note(run && run.result ? '录音已保存到电脑,但电脑复核的结论不同,请看下方' : '录音已保存到电脑,但没有检测到测试信号,请看下方', 'warn');
                 return 'warn';
             }
             this.note('录音已保存到电脑', 'good');

@@ -7,8 +7,10 @@
 //   smokeDrop=N     lose the Nth data packet of the session (gap, then resume)
 //   smokeMtu=N      ATT MTU: notifications are cut to N - 3 bytes (default 247, e.g. 23 or 100)
 //   smokeCrc=bad    FILE_INFO carries a wrong CRC32
-//   smokeWeak=1     the tone is recorded 10 times weaker than normal
-//   smokeSilent=1   the recording contains no tone
+//   smokeWeak=1     the signal is recorded 10 times weaker than normal: the chirp is then below
+//                   the detection limit and the test fails, the tone passes with a warning
+//   smokeSilent=1   the recording contains no signal
+//   smokeNoisy=1    low-frequency noise during the silent part: the chirp is recorded but the test fails
 //   smokeStall=N    the device goes quiet after the Nth data packet, until the next READ
 //   smokeError=N    START_LOOPBACK fails with error code N (e.g. 2 = no SD card)
 //   smokeOpenMs=N   time the device needs for the CRC after OPEN (default 30)
@@ -25,10 +27,48 @@ const SmokeTestMock = (function () {
     const lib = () => typeof SmokeTest !== 'undefined' ? SmokeTest : require('./SmokeTest.js');
     const TICK_MS = 15;
 
-    // The firmware goes on recording for a few blocks after the tone.
-    const DRAIN_SAMPLES = 6 * 3072;
+    // The recording goes on for some blocks after the playback. With 4 of them in the file the size is
+    // about that of a real one (430 kB at 50 kHz).
+    const DRAIN_SAMPLES = 4 * 3072;
 
+    // Level per % of amplitude, measured on a real earphone in open air. Tone: from about 10 % at
+    // 50 kHz it clips below. Chirp: at 33 Hz, see response().
+    function levelPerPercent(p) {
+        const at100k = p.sampleRate === 100000;
+        return lib().isChirp(p) ? (at100k ? 0.06 : 0.83) : (at100k ? 445 : 3380);
+    }
+
+    // The speaker gets louder with the frequency. Measured: about 15, 41 and 80 in the three
+    // sections of the chirp, here at their middle frequencies.
+    function response(hz) {
+        const slope = hz < 33 ? Math.log(41 / 15) / Math.log(33 / 24) : Math.log(80 / 41) / Math.log(44 / 33);
+        return Math.pow(hz / 33, slope);
+    }
+
+    function chirpHz(t, T) {
+        const s = lib().CHIRP.sections.find((x) => t <= x.b * T) || lib().CHIRP.sections[2];
+        return s.f0 + (s.f1 - s.f0) * (t / T - s.a) / (s.b - s.a);
+    }
+
+    // Noise in the band of the chirp: 1 to 4 in the analysis at 50 kHz, about 1 at 100 kHz.
+    const NOISE_HZ = [22.3, 25.7, 29.1, 31.9, 34.6, 37.2, 41.5, 46.8];
+    function bandNoise(t, p) {
+        let s = 0;
+        NOISE_HZ.forEach((f, k) => { s += Math.sin(2 * Math.PI * f * t + k * k); });
+        return s * (p.sampleRate === 100000 ? 0.4 : 1.3);
+    }
+
+    // The chirp t seconds after its start, amplitude 1.
+    function chirpSample(t, T) {
+        const fade = lib().CHIRP.fadeMs / 1000, d = Math.min(t, T - t);
+        if (d < 0) return 0;
+        return (d < fade ? 0.5 - 0.5 * Math.cos(Math.PI * d / fade) : 1) * Math.sin(2 * Math.PI * lib().chirpPhase(t, T));
+    }
+
+    // p.latencyMs: playback latency, 30 if it is not given. p.flat: record the chirp with this
+    // amplitude at all frequencies, and without noise in its band.
     function buildWav(p, withTone, extraSamples) {
+        const chirp = lib().isChirp(p);
         const toneEnd = Math.round((p.silenceMs + p.toneMs) * p.sampleRate / 1000);
         const frames = toneEnd + (extraSamples || 0);
         const bytes = new Uint8Array(44 + frames * 2);
@@ -39,15 +79,18 @@ const SmokeTestMock = (function () {
         v.setUint32(24, p.sampleRate, true); v.setUint32(28, p.sampleRate * 2, true);
         v.setUint16(32, 2, true); v.setUint16(34, 16, true);
         text(36, 'data'); v.setUint32(40, frames * 2, true);
-        const toneStart = (p.silenceMs + 30) * p.sampleRate / 1000; // playback latency
-        // level per % measured on a real earphone; from about 10 % at 50 kHz it clips below
-        const amplitude = withTone ? (p.level || 1) * p.amplitude * (p.sampleRate === 100000 ? 445 : 3380) : 0;
+        const toneStart = (p.silenceMs + (p.latencyMs === undefined ? 30 : p.latencyMs)) * p.sampleRate / 1000;
+        const amplitude = withTone ? (p.level || 1) * p.amplitude * levelPerPercent(p) : 0;
         let seed = 1;
         for (let i = 0; i < frames; i++) {
             seed = (seed * 1103515245 + 12345) % 2147483648;
             let s = 25 + 40 * (seed / 2147483648 - 0.5);                // offset and noise
-            s += 3000 * Math.exp(-i / (0.02 * p.sampleRate));           // microphone start-up
-            if (i >= toneStart && i < toneEnd) s += amplitude * Math.sin(2 * Math.PI * p.toneHz * (i - toneStart) / p.sampleRate);
+            s += 1000 * Math.exp(-i / (0.08 * p.sampleRate));           // microphone start-up
+            const t = i / p.sampleRate, tSignal = (i - toneStart) / p.sampleRate, T = p.toneMs / 1000;
+            if (!p.flat) s += bandNoise(t, p);
+            if (p.noisy && t < p.silenceMs / 1000) s += 30 * Math.sin(2 * Math.PI * 33 * t);
+            if (chirp && i >= toneStart) s += (p.flat || amplitude * response(chirpHz(tSignal, T))) * chirpSample(tSignal, T);
+            if (!chirp && i >= toneStart && i < toneEnd) s += amplitude * Math.sin(2 * Math.PI * p.toneHz * (i - toneStart) / p.sampleRate);
             v.setInt16(44 + i * 2, Math.max(-32768, Math.min(32767, Math.round(s))), true);
         }
         return bytes;
@@ -55,7 +98,7 @@ const SmokeTestMock = (function () {
 
     class Device {
         constructor(options) {
-            this.o = Object.assign({ drop: 0, linkDrop: 0, reconnectMs: 3000, mtu: 247, badCrc: false, silent: false, weak: false, stall: 0, error: 0, rate: 40, openMs: 30, timeScale: 1 }, options);
+            this.o = Object.assign({ drop: 0, linkDrop: 0, reconnectMs: 3000, mtu: 247, badCrc: false, silent: false, weak: false, noisy: false, stall: 0, error: 0, rate: 40, openMs: 30, timeScale: 1 }, options);
             this.onStatus = () => { };
             this.onData = () => { };
             this.onDisconnected = () => { };
@@ -145,18 +188,20 @@ const SmokeTestMock = (function () {
         }
 
         _loopback(v) {
-            const { OP, ERR, STATE, DEFAULTS, LIMITS, maxToneHz, defaultAmplitude } = lib();
+            const { OP, ERR, STATE, DEFAULTS, TONE_DEFAULTS, LIMITS, CHIRP, maxToneHz, defaultAmplitude } = lib();
+            const toneHz = v.getUint16(5, true); // 0: chirp
             const p = {
                 sampleRate: v.getUint32(1, true) || DEFAULTS.sampleRate,
-                toneHz: v.getUint16(5, true) || DEFAULTS.toneHz,
-                silenceMs: v.getUint16(7, true) || DEFAULTS.silenceMs,
-                toneMs: v.getUint16(9, true) || DEFAULTS.toneMs,
+                toneHz: toneHz,
+                silenceMs: v.getUint16(7, true) || (toneHz ? TONE_DEFAULTS : DEFAULTS).silenceMs,
+                toneMs: v.getUint16(9, true) || (toneHz ? TONE_DEFAULTS : DEFAULTS).toneMs,
                 gain: v.getUint8(11) || DEFAULTS.gain,
-                amplitude: v.getUint8(12) || defaultAmplitude(v.getUint32(1, true)),
-                level: this.o.weak ? 0.1 : 1
+                amplitude: v.getUint8(12) || defaultAmplitude(v.getUint32(1, true), toneHz),
+                level: this.o.weak ? 0.1 : 1,
+                noisy: this.o.noisy
             };
-            if (p.silenceMs < LIMITS.minSilenceMs || p.toneMs < LIMITS.minToneMs || p.gain > 80 || p.amplitude > 100 ||
-                p.toneHz < LIMITS.minToneHz || p.toneHz > maxToneHz(p.sampleRate)) {
+            if (p.silenceMs < (toneHz ? LIMITS.minSilenceMs : LIMITS.minChirpSilenceMs) || p.toneMs < (toneHz ? LIMITS.minToneMs : LIMITS.minChirpMs) || p.gain > 80 || p.amplitude > 100 ||
+                (toneHz && (toneHz < LIMITS.minToneHz || toneHz > maxToneHz(p.sampleRate)))) {
                 return this._error(OP.START_LOOPBACK, ERR.BAD_PARAM);
             }
             if (this.timers.length) return this._error(OP.START_LOOPBACK, ERR.BUSY);
@@ -165,11 +210,15 @@ const SmokeTestMock = (function () {
             const at = (ms, fn) => this.timers.push(setTimeout(fn, ms * this.o.timeScale));
             this._state(STATE.SILENCE);
             if (this.o.error) return this._state(STATE.FAILED, this.o.error);
-            at(p.silenceMs, () => this._state(STATE.TONE));
-            at(p.silenceMs + p.toneMs, () => this._state(STATE.CHECKING));
-            at(p.silenceMs + p.toneMs + 500, () => {
+            const tailMs = toneHz ? 0 : CHIRP.tailMs;
+            const playEnd = p.silenceMs + p.toneMs + tailMs;
+            // the chirp starts after a block of zeros, so its playback begins that much earlier
+            const leadMs = toneHz ? 0 : CHIRP.leadSamples * 1000 / (p.sampleRate === 100000 ? 100000 : 50000);
+            at(p.silenceMs - leadMs, () => this._state(STATE.TONE));
+            at(playEnd, () => this._state(STATE.CHECKING));
+            at(playEnd + 500, () => {
                 this.timers = [];
-                this.smokeFile = buildWav(p, !this.o.silent, DRAIN_SAMPLES);
+                this.smokeFile = buildWav(p, !this.o.silent, Math.round(tailMs * p.sampleRate / 1000) + DRAIN_SAMPLES);
                 this._state(STATE.DONE);
                 this._result(p);
             });
@@ -237,7 +286,7 @@ const SmokeTestMock = (function () {
         const n = (key, fallback) => Number(get(key)) || fallback;
         return new Device({
             drop: n('smokeDrop', 0), linkDrop: n('smokeLinkDrop', 0), mtu: Math.max(23, n('smokeMtu', 247)), badCrc: get('smokeCrc') === 'bad',
-            silent: get('smokeSilent') === '1', weak: get('smokeWeak') === '1', stall: n('smokeStall', 0), error: n('smokeError', 0),
+            silent: get('smokeSilent') === '1', weak: get('smokeWeak') === '1', noisy: get('smokeNoisy') === '1', stall: n('smokeStall', 0), error: n('smokeError', 0),
             openMs: n('smokeOpenMs', 30), rate: n('smokeRate', 40)
         });
     }
