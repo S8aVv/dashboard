@@ -134,7 +134,12 @@ $(document).ready(function () {
                 await openEarable.sensorManager.writeSensorConfig(1, 0, 0);
             }
         } else {
-            createWavFileAndDownload(rawData); // When recording stops, create WAV file
+            // When streaming stops, save what was received; nothing received, nothing to save
+            if (rawData.length > 0) {
+                createWavFileAndDownload(rawData);
+            } else {
+                log("没有收到蓝牙音频数据,不生成 recording.wav", "MESSAGE");
+            }
             
             // Clear data after saving
             rawData = [];

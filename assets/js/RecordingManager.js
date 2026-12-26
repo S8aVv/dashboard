@@ -121,14 +121,11 @@ $(document).ready(function () {
 
         $(".is-record-enabled").prop('disabled', true);
         
-        // 启动音频数据收集
-        if (typeof window.recordMic !== 'undefined') {
-            window.recordMic = true;
-            window.rawData = []; // 清空之前的音频数据
-            log("开始收集音频数据", "SUCCESS");
-            log("recordMic状态: " + window.recordMic, "MESSAGE");
-        } else {
-            log("音频数据收集功能不可用", "WARNING");
+        // No BLE audio is collected by a recording: the microphone goes to the microSD card.
+        // (This used to set recordMic = true and then click "Test Occl.", which toggled it back
+        // to false, i.e. "stop": an empty recording.wav was downloaded right at the start.)
+        if (typeof window.rawData !== 'undefined' && window.recordMic !== true) {
+            window.rawData = [];
         }
 
         // 自动启动Sensor Control和Audio Control
@@ -143,9 +140,6 @@ $(document).ready(function () {
         // SD recording a moment after it began, so nothing is written to the card.
         const micToSd = $('#isMicEnabled').is(':checked') && $('#microphoneSamplingRate').val() != '0';
         sdMicRecording = micToSd;
-        if (micToSd && typeof window.recordMic !== 'undefined') {
-            window.recordMic = false;   // no BLE audio is collected in this mode
-        }
 
         // 先执行Sensor Control的配置
         if ($('#setSensorConfigurationButton').length && !$('#setSensorConfigurationButton').prop('disabled')) {
@@ -163,15 +157,9 @@ $(document).ready(function () {
         setTimeout(() => {
             // 自动启动Sensor Control - 只有在未启动时才启动
             if (micToSd) {
-                log("麦克风录音到 SD 卡,不启动蓝牙串流", "MESSAGE");
-            } else if ($('#testOcclusionButton').length && !$('#testOcclusionButton').prop('disabled')) {
-                // 检查按钮文本，如果显示"Test Occl."说明未启动，需要启动
-                if ($('#testOcclusionButton').text().trim() === "Test Occl.") {
-                    $('#testOcclusionButton').click();
-                    log("自动启动传感器测试", "MESSAGE");
-                } else {
-                    log("传感器测试已在运行中", "MESSAGE");
-                }
+                log("麦克风录音到 SD 卡", "MESSAGE");
+            } else {
+                log("未选择麦克风,本次记录不录音", "MESSAGE");
             }
 
             // 自动启动Audio Control - 只有在未播放时才播放
