@@ -15,13 +15,15 @@ $(document).ready(function () {
     };
 
     const settings = new SmokeTestSettings();
+    const folder = new SmokeTestSave.SaveFolder(SmokeTestSave.browserDeps());
+    showSaveFolder(folder);
     const queue = new SmokeTest.SerialQueue(refresh);
     const panel = new SmokeTestPanel({
         queue: queue,
         settings: settings,
         suffix: '',
         reconnect: '点 Connect 重新连接',
-        fileLabels: () => [],
+        folder: folder,
         log: (event, detail, type) => log(LOG[event](detail), type),
         onChange: refresh
     });
@@ -39,7 +41,7 @@ $(document).ready(function () {
     if (params.get('smokeMock') === '1') {
         const mock = SmokeTestMock.fromUrl(params);
         $('#smokeMockLabel').show().attr('title', mock.describe());
-        panel.connectMock(mock, 'OpenEarable-MOCK');
+        panel.connectMock(mock);
     } else {
         openEarable.bleManager.subscribeOnConnected(() => panel.connected(openEarable.bleManager));
     }

@@ -749,13 +749,9 @@ const SmokeTest = (function () {
         }
     }
 
-    // smoke_test_20261225_174255.wav, or with labels smoke_test_A_OpenEarable-1234_20261225_174255.wav
-    function recordingFileName(labels, date) {
-        const p = (v) => String(v).padStart(2, '0');
-        const time = date.getFullYear() + p(date.getMonth() + 1) + p(date.getDate()) + '_' + p(date.getHours()) + p(date.getMinutes()) + p(date.getSeconds());
-        const clean = labels.filter(Boolean).map((l) => l.replace(/[^\w.-]+/g, '-'));
-        return ['smoke_test', ...clean, time].join('_') + '.wav';
-    }
+    // Always the same name, so a new recording replaces the one before. side: 'A' or 'B' on
+    // dual.html, '' on index.html.
+    const recordingFileName = (side) => 'smoke_test' + (side ? '_' + side : '') + '.wav';
 
     // One line for a run on several earphones. runs: [{ name, outcome }]
     function summarizeRuns(runs) {
