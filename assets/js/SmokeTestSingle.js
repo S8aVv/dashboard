@@ -15,15 +15,12 @@ $(document).ready(function () {
     };
 
     const settings = new SmokeTestSettings();
-    const folder = new SmokeTestSave.SaveFolder(SmokeTestSave.browserDeps());
-    showSaveFolder(folder);
     const queue = new SmokeTest.SerialQueue(refresh);
     const panel = new SmokeTestPanel({
         queue: queue,
         settings: settings,
         suffix: '',
         reconnect: '点 Connect 重新连接',
-        folder: folder,
         log: (event, detail, type) => log(LOG[event](detail), type),
         onChange: refresh
     });

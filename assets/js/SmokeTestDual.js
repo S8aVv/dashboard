@@ -11,7 +11,7 @@ const dualSmoke = {
         if (this.panels.length < 2) return; // still starting
         this.panels.forEach((p) => p.refresh());
         this.settings.setDisabled(this.busy);
-        document.getElementById('smokeRunAll').disabled = this.busy || this.panels.some((p) => p.preparing) || !this.panels.some((p) => p.canStart);
+        document.getElementById('smokeRunAll').disabled = this.busy || !this.panels.some((p) => p.canStart);
         document.getElementById('smokeAbortAll').disabled = !this.busy;
         // a recording session must not start in the middle of a test
         if (this.wasBusy !== this.busy) {
@@ -56,8 +56,6 @@ document.addEventListener('DOMContentLoaded', () => {
     const refresh = () => dualSmoke.refresh();
     dualSmoke.queue = new SmokeTest.SerialQueue(refresh);
     dualSmoke.settings = new SmokeTestSettings();
-    const folder = new SmokeTestSave.SaveFolder(SmokeTestSave.browserDeps());
-    showSaveFolder(folder);
 
     const panels = earables.map((earable) => {
         const key = earable.key;
@@ -66,7 +64,6 @@ document.addEventListener('DOMContentLoaded', () => {
             settings: dualSmoke.settings,
             suffix: key,
             reconnect: '点“连接耳机 ' + key + '”重新连接',
-            folder: folder,
             log: (event, detail, type) => log('耳机 ' + key + ' ' + LOG[event](detail), type),
             // the same earphone on both sides would be tested twice and hide a missing one
             usedBy: (id) => {

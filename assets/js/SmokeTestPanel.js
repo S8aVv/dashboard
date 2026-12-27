@@ -1,7 +1,7 @@
 // Smoke test panel for one earphone, and the settings next to it. Used by index.html (one panel)
 // and dual.html (one panel per earphone, element ids end in A or B). No jQuery: dual.html has none.
 
-const { SmokeTestPanel, SmokeTestSettings, showSaveFolder } = (function () {
+const { SmokeTestPanel, SmokeTestSettings } = (function () {
     'use strict';
 
     const S = SmokeTest;
@@ -38,6 +38,17 @@ const { SmokeTestPanel, SmokeTestSettings, showSaveFolder } = (function () {
         return progressText({ received: r.size, size: r.size, elapsedMs: r.elapsedMs, resumes: r.resumes, resumedFrom: r.resumedFrom }) +
             ',每包 ' + r.payload + ' 字节。CRC32 ' +
             (r.crcOk ? '一致(' + hex(r.crcActual) + ')' : '不一致(设备 ' + hex(r.crcExpected) + ',电脑 ' + hex(r.crcActual) + '),文件未保存');
+    }
+
+    function saveFile(bytes, name) {
+        const url = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = name;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 10000);
     }
 
     // Min / max envelope; the measured parts are drawn in colour, the skipped parts in grey.
@@ -87,22 +98,6 @@ const { SmokeTestPanel, SmokeTestSettings, showSaveFolder } = (function () {
     function showNote(el, text, kind) {
         el.textContent = text;
         el.style.color = NOTE_COLORS[kind] || '#b0b0b0';
-    }
-
-    // The line that shows where recordings are saved, one per page. folder: SmokeTestSave.SaveFolder
-    function showSaveFolder(folder) {
-        const text = document.getElementById('smokeFolder'), button = document.getElementById('smokeFolderChange');
-        const show = () => {
-            button.style.display = folder.supported ? '' : 'none';
-            button.textContent = folder.name ? '更改文件夹' : '选择文件夹';
-            text.textContent = !folder.supported ? '这个浏览器不能覆盖旧文件:再次下载时,文件名后面可能会加“(1)”。'
-                : folder.name ? '录音保存到文件夹“' + folder.name + '”,每次覆盖旧文件。'
-                    // Chrome refuses the Downloads folder itself
-                    : '下载录音前要选择保存文件夹。浏览器不允许直接选“下载”文件夹,请在里面选择或新建一个文件夹。';
-        };
-        folder.onChange = show;
-        button.addEventListener('click', () => folder.change());
-        show();
     }
 
     // ---------------------------------------------------------------- settings
@@ -198,7 +193,6 @@ const { SmokeTestPanel, SmokeTestSettings, showSaveFolder } = (function () {
         //   settings    SmokeTestSettings, shared by all panels of the page
         //   suffix      end of the element ids, also the key in the queue ('' or 'A' / 'B')
         //   reconnect   what to do to connect again, e.g. '点 Connect 重新连接'
-        //   folder      SmokeTestSave.SaveFolder, shared by all panels of the page
         //   log         (event, detail, type) => void
         //   usedBy      (deviceId) => name of another panel that has this device, or '' (optional)
         //   blocked     () => true while tests must not start (optional)
@@ -210,7 +204,6 @@ const { SmokeTestPanel, SmokeTestSettings, showSaveFolder } = (function () {
             this.ready = false;         // connected and subscribed, or mock mode
             this.device = null;
             this.deviceId = undefined;  // the earphone connected last
-            this.preparing = false;     // asking for the folder before a download
             // { params, result } of the last loopback test in this page session. result is null when
             // the test began but no result arrived.
             this.lastRun = null;
@@ -230,7 +223,7 @@ const { SmokeTestPanel, SmokeTestSettings, showSaveFolder } = (function () {
 
         get busy() { return this.o.queue.has(this.key); }
 
-        get canStart() { return this.ready && !this.busy && !this.preparing && !this.o.blocked(); }
+        get canStart() { return this.ready && !this.busy && !this.o.blocked(); }
 
         refresh() {
             this.el('smokeRun').disabled = this.el('smokeDownload').disabled = !this.canStart;
@@ -371,25 +364,7 @@ const { SmokeTestPanel, SmokeTestSettings, showSaveFolder } = (function () {
         // Both resolve to an outcome (see summarizeRuns), or to null when nothing was started.
         startLoopback() { return this._start(['Audio', 'Sd'], () => this._runLoopback()); }
 
-        // Asks for the folder first, also when the other earphone is still busy: only the click allows it.
-        async startDownload() {
-            if (!this.canStart) return null;
-            let answer;
-            this.preparing = true;
-            this.o.onChange();
-            try {
-                answer = await this.o.folder.prepare();
-            } finally {
-                this.preparing = false;
-                this.o.onChange();
-            }
-            if (!this.ready) return 'disconnected'; // linkLost() has shown it
-            if (!answer.ok) {
-                this.row('Ble', 'idle', answer.text + ',所以没有开始传输。请再点“下载录音”,或更改文件夹。');
-                return 'aborted';
-            }
-            return this._start(['Ble'], () => this._runDownload());
-        }
+        startDownload() { return this._start(['Ble'], () => this._runDownload()); }
 
         async _start(rows, action) {
             if (!this.canStart) return null;
@@ -510,12 +485,7 @@ const { SmokeTestPanel, SmokeTestSettings, showSaveFolder } = (function () {
             }
             this.partial = null;
             this.row('Ble', r.crcOk ? 'pass' : 'fail', transferSummary(r));
-            if (r.crcOk) {
-                const saved = await this.o.folder.save(r.bytes, S.recordingFileName(this.key));
-                const line = this.el('smokeDetailBle').appendChild(document.createElement('div'));
-                line.textContent = saved.text;
-                if (saved.failed) line.style.color = NOTE_COLORS.warn;
-            }
+            if (r.crcOk) saveFile(r.bytes, S.recordingFileName(this.key));
             this.o.log(r.crcOk ? 'saved' : 'crcMismatch', '', r.crcOk ? 'SUCCESS' : 'ERROR');
 
             const agrees = this.showCrossCheck(r.bytes, run);
@@ -616,7 +586,5 @@ const { SmokeTestPanel, SmokeTestSettings, showSaveFolder } = (function () {
     }
 
     SmokeTestPanel.showNote = showNote;
-    return { SmokeTestPanel, SmokeTestSettings, showSaveFolder };
+    return { SmokeTestPanel, SmokeTestSettings };
 })();
-
-if (typeof module !== 'undefined' && module.exports) module.exports = { SmokeTestPanel };

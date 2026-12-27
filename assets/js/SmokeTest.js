@@ -749,8 +749,7 @@ const SmokeTest = (function () {
         }
     }
 
-    // Always the same name, so a new recording replaces the one before. side: 'A' or 'B' on
-    // dual.html, '' on index.html.
+    // side: 'A' or 'B' on dual.html, '' on index.html.
     const recordingFileName = (side) => 'smoke_test' + (side ? '_' + side : '') + '.wav';
 
     // One line for a run on several earphones. runs: [{ name, outcome }]
